@@ -23,7 +23,7 @@ const left=s=>{const n=Math.round((par(s)-par(today()))/864e5);return n===0?'tod
 const dates=x=>`<span class="dates"><span><small>Set</small>${esc(short(setOn(x)))}</span><span class="${!x.due?'nil':x.due<today()?'late':x.due<=shift(today(),1)?'soon':'fine'}"><small>Deadline</small>${x.due?esc(short(x.due))+` <em>${left(x.due)}</em>`:'∞ Ongoing'}</span></span>`;
 const opened_=new Set();let query='';
 const isOpen=x=>opened_.has(x.id)||!!(query&&x.done&&x.notes.toLowerCase().includes(query));
-const row=x=>`<li class="${x.done?'done':''}"><button class="tick" data-t="${esc(x.id)}" aria-label="${x.done?'Move back to To do':'Mark as done'}: ${esc(x.text)}">${TICK}</button><button class="it" data-e="${esc(x.id)}"><span class="ti">${esc(x.text)}</span>${x.done?'':dates(x)}</button>${x.notes?`<button class="more" data-x="${esc(x.id)}" aria-expanded="${isOpen(x)}" aria-label="Description of ${esc(x.text)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button>${isOpen(x)?`<p class="desc">${esc(x.notes)}</p>`:''}`:''}</li>`;
+const row=x=>`<li class="${x.done?'done':''}"><button class="tick" data-t="${esc(x.id)}" aria-label="${x.done?'Move back to To do':'Mark as done'}: ${esc(x.text)}">${TICK}</button><button class="it" data-e="${esc(x.id)}"><span class="ti">${esc(x.text)}</span>${x.done?'':dates(x)}</button>${x.notes||!x.done?`<button class="more" data-x="${esc(x.id)}" aria-expanded="${isOpen(x)}" aria-label="${x.done?'Description of':'Details and options for'} ${esc(x.text)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button>${isOpen(x)?`<div class="desc">${x.notes?`<p>${esc(x.notes)}</p>`:''}${x.done?'':`<div class="acts"><button class="yes" data-ask="done" data-id="${esc(x.id)}">Completed</button><button class="no" data-ask="remove" data-id="${esc(x.id)}">Remove</button></div>`}</div>`:''}`:''}</li>`;
 const list=a=>`<ul>${a.join('')}</ul>`;
 function html(el,h){if(el._h===h)return;const a=document.activeElement,k=el.contains(a)&&['t','e','x','day'].find(k=>a.dataset[k]),v=k&&a.dataset[k];el.innerHTML=el._h=h;if(k)[...el.querySelectorAll('[data-'+k+']')].find(b=>b.dataset[k]===v)?.focus()}
 const block=(d,body)=>`<div class="day"><div class="num" aria-hidden="true"><b>${par(d).getDate()}</b>${fmt(d,{weekday:'short'})}</div><div><h3>${near(d)||long(d)}</h3>${body}</div></div>`;
@@ -75,15 +75,22 @@ const mon=n=>{const f=par((month||(sel||today()).slice(0,7))+'-01');f.setMonth(f
 $('mp').onclick=()=>mon(-1);$('mx').onclick=()=>mon(1);$('mn').onclick=()=>{sel=month=null;render()};
 document.querySelector('main').addEventListener('click',async e=>{
   const c=e.target.closest('[data-day]'),t=e.target.closest('[data-t]'),b=e.target.closest('[data-e]'),w=e.target.closest('[data-x]'),id=e.target.id;
+  const a=e.target.closest('[data-ask]');if(a)ask2(a.dataset.ask,a.dataset.id);
   if(w){const k=w.dataset.x;opened_.has(k)?opened_.delete(k):opened_.add(k);render()}
   if(c){sel=sel===c.dataset.day?null:c.dataset.day;month=c.dataset.day.slice(0,7);render()}
   if(id==='alld'){sel=month=null;render()}
   if(id==='more'){shown+=60;render()}
   if(id==='mv'){const o=items.filter(x=>!x.done&&x.due&&x.due<today()).map(x=>[x.id,x.due]);for(const[i]of o)await put(i,{due:today()});toast('Moved to today',async()=>{for(const[i,d]of o)await put(i,{due:d})})}
   if(t){const x=items.find(y=>y.id===t.dataset.t);if(!x)return;const was={done:x.done,doneOn:x.doneOn,doneAt:x.doneAt};
-    if(await put(x.id,x.done?{done:false,doneOn:null,doneAt:null}:{done:true,doneOn:today(),doneAt:Date.now()}))toast(was.done?'Moved back to To do':'Done',()=>put(x.id,was))}
+    if(!x.done)finish(x);else if(await put(x.id,{done:false,doneOn:null,doneAt:null}))toast('Moved back to To do',()=>put(x.id,was))}
   if(b)edit(b.dataset.e);
 });
+// completing and removing
+async function finish(x){const was={done:x.done,doneOn:x.doneOn,doneAt:x.doneAt};if(await put(x.id,{done:true,doneOn:today(),doneAt:Date.now()})){opened_.delete(x.id);render();toast('Completed',()=>put(x.id,was))}}
+async function remove(x){if(await put(x.id,{deleted:true}))toast('Removed',()=>put(x.id,{deleted:false}))}
+function ask2(kind,id){const x=items.find(y=>y.id===id);if(!x)return;const d=kind==='done';$('cd').className=d?'yes':'no';$('c-q').textContent=d?'Are you sure it is completed?':'Are you sure you want to remove?';$('c-t').textContent=x.text;$('c-y').textContent=d?'Yes, completed':'Yes, remove';
+  $('c-y').onclick=()=>{$('cd').close();const now=items.find(y=>y.id===id);if(now&&!now.done)(d?finish:remove)(now)};$('cd').showModal()}
+$('c-n').onclick=()=>$('cd').close();
 // editing
 function edit(id){const x=items.find(y=>y.id===id);if(!x)return;editing=id;$('e-dl').textContent=x.done?'Done on':'Deadline';$('e-set').value=setOn(x);$('e-set').max=x.done?today():'';$('e-date').required=!!x.done;$('e-date').max=x.done?today():'';$('e-text').value=x.text;$('e-date').value=(x.done?x.doneOn:x.due)||'';$('e-notes').value=x.notes||'';$('e-clr').hidden=!!x.done;$('e-date').min=$('e-set').value;$('ed').showModal()}
 $('e-set').onchange=()=>$('e-date').min=$('e-set').value;$('ed').onclose=()=>editing=null;$('e-x').onclick=()=>$('ed').close();$('e-clr').onclick=()=>$('e-date').value='';
