@@ -20,7 +20,7 @@ async function create(o,input){const t=input.value;input.value='';if(!await save
 const setOn=x=>iso(new Date(x.created)),stamp=d=>d===today()?Date.now():par(d).getTime()+432e5;
 const short=s=>fmt(s,s.slice(0,4)===today().slice(0,4)?{weekday:'short',day:'numeric',month:'short'}:{day:'numeric',month:'short',year:'numeric'});
 const left=s=>{const n=Math.round((par(s)-par(today()))/864e5);return n===0?'today':n===1?'tomorrow':n>0?'in '+n+' days':n===-1?'1 day late':-n+' days late'};
-const dates=x=>`<span class="dates"><span><small>Set</small>${esc(short(setOn(x)))}</span><span class="${!x.due?'nil':x.due<today()?'late':x.due===today()?'now':''}"><small>Deadline</small>${x.due?esc(short(x.due))+` <em>${left(x.due)}</em>`:'None'}</span></span>`;
+const dates=x=>`<span class="dates"><span><small>Set</small>${esc(short(setOn(x)))}</span><span class="${!x.due?'nil':x.due<today()?'late':x.due===today()?'now':''}"><small>Deadline</small>${x.due?esc(short(x.due))+` <em>${left(x.due)}</em>`:'∞ Ongoing'}</span></span>`;
 const opened_=new Set();let query='';
 const isOpen=x=>opened_.has(x.id)||!!(query&&x.done&&x.notes.toLowerCase().includes(query));
 const row=x=>`<li class="${x.done?'done':''}"><button class="tick" data-t="${esc(x.id)}" aria-label="${x.done?'Move back to To do':'Mark as done'}: ${esc(x.text)}">${TICK}</button><button class="it" data-e="${esc(x.id)}"><span class="ti">${esc(x.text)}</span>${x.done?'':dates(x)}</button>${x.notes?`<button class="more" data-x="${esc(x.id)}" aria-expanded="${isOpen(x)}" aria-label="Description of ${esc(x.text)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button>${isOpen(x)?`<p class="desc">${esc(x.notes)}</p>`:''}`:''}</li>`;
@@ -37,7 +37,7 @@ function render(){
   document.querySelectorAll('[data-d]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.d===pick));
   $('pk').classList.toggle('on',ok(pick));$('pt').textContent=ok(pick)?short(pick):'Pick a day';if(!ok(pick))$('due').value='';$('sn').setAttribute('aria-pressed',!setd);$('sk').classList.toggle('on',!!setd);$('st').textContent=setd?short(setd):'Pick a day';$('set').value=setd||'';
   open.sort((a,b)=>(a.due||'9')<(b.due||'9')?-1:(a.due||'9')>(b.due||'9')?1:a.created-b.created);
-  const late=open.filter(x=>x.due&&x.due<T),tm=shift(T,1),wk=shift(T,7),G=[['Due today',x=>x.due===T],['Due tomorrow',x=>x.due===tm],['Next 7 days',x=>x.due>tm&&x.due<wk],['Later',x=>x.due>=wk],['No deadline',x=>!x.due]];
+  const late=open.filter(x=>x.due&&x.due<T),tm=shift(T,1),wk=shift(T,7),G=[['Due today',x=>x.due===T],['Due tomorrow',x=>x.due===tm],['Next 7 days',x=>x.due>tm&&x.due<wk],['Later',x=>x.due>=wk],['Ongoing',x=>!x.due]];
   if(live)html($('tl'),(late.length?`<div class="gh"><h3 class="late">Overdue</h3><button id="mv" class="link">Move to today</button></div>${list(late.map(row))}`:'')
     +G.map(([n,f])=>{const r=open.filter(f);return r.length?`<div class="gh"><h3>${n}</h3></div>${list(r.map(row))}`:''}).join('')
     +(open.length?'':'<p class="none">Nothing planned. Add something above and it will wait here until you tick it off.</p>'));
@@ -68,7 +68,7 @@ document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{pick=b.dataset.d
 $('sn').onclick=()=>{setd=null;render();$('what').focus()};
 $('set').onchange=e=>{setd=e.target.value===today()?null:e.target.value||null;render()};
 $('due').onchange=e=>{pick=e.target.value||'today';render()};
-$('fa').onsubmit=async e=>{e.preventDefault();const i=$('what'),text=i.value.trim();i.focus();if(!text)return;const due=pick==='today'?today():pick==='tomorrow'?shift(today(),1):pick==='week'?monday():pick||null,s=setd||today();if(due&&due<s){toast('The deadline is before the set date');return}const notes=$('info').value.trim();$('info').value='';if(!await create({text,notes,due,created:stamp(s)},i)){$('info').value=notes;return}{setd=null;render();if(due!==today())toast(due?'Added, deadline '+(near(due).toLowerCase()||long(due)):'Added with no deadline')}};
+$('fa').onsubmit=async e=>{e.preventDefault();const i=$('what'),text=i.value.trim();i.focus();if(!text)return;const due=pick==='today'?today():pick==='tomorrow'?shift(today(),1):pick==='week'?monday():pick||null,s=setd||today();if(due&&due<s){toast('The deadline is before the set date');return}const notes=$('info').value.trim();$('info').value='';if(!await create({text,notes,due,created:stamp(s)},i)){$('info').value=notes;return}{setd=null;render();if(due!==today())toast(due?'Added, deadline '+(near(due).toLowerCase()||long(due)):'Added as ongoing')}};
 $('fd').onsubmit=e=>{e.preventDefault();const i=$('did'),text=i.value.trim(),d=sel||today();i.focus();if(text)create(d>today()?{text,due:d}:{text,done:true,doneOn:d,doneAt:d===today()?Date.now():null},i)};
 $('q').oninput=()=>{shown=30;render()};
 const mon=n=>{const f=par((month||(sel||today()).slice(0,7))+'-01');f.setMonth(f.getMonth()+n);month=iso(f).slice(0,7);render()};
