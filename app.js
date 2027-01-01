@@ -20,7 +20,7 @@ async function create(o,input){const t=input.value;input.value='';if(!await save
 const setOn=x=>iso(new Date(x.created)),stamp=d=>d===today()?Date.now():par(d).getTime()+432e5;
 const short=s=>fmt(s,s.slice(0,4)===today().slice(0,4)?{weekday:'short',day:'numeric',month:'short'}:{day:'numeric',month:'short',year:'numeric'});
 const left=s=>{const n=Math.round((par(s)-par(today()))/864e5);return n===0?'today':n===1?'tomorrow':n>0?'in '+n+' days':n===-1?'1 day late':-n+' days late'};
-const dates=x=>`<span class="dates"><span><small>Set</small>${esc(short(setOn(x)))}</span><span class="${!x.due?'nil':x.due<today()?'late':x.due===today()?'now':''}"><small>Deadline</small>${x.due?esc(short(x.due))+` <em>${left(x.due)}</em>`:'∞ Ongoing'}</span></span>`;
+const dates=x=>`<span class="dates"><span><small>Set</small>${esc(short(setOn(x)))}</span><span class="${!x.due?'nil':x.due<today()?'late':x.due<=shift(today(),1)?'soon':'fine'}"><small>Deadline</small>${x.due?esc(short(x.due))+` <em>${left(x.due)}</em>`:'∞ Ongoing'}</span></span>`;
 const opened_=new Set();let query='';
 const isOpen=x=>opened_.has(x.id)||!!(query&&x.done&&x.notes.toLowerCase().includes(query));
 const row=x=>`<li class="${x.done?'done':''}"><button class="tick" data-t="${esc(x.id)}" aria-label="${x.done?'Move back to To do':'Mark as done'}: ${esc(x.text)}">${TICK}</button><button class="it" data-e="${esc(x.id)}"><span class="ti">${esc(x.text)}</span>${x.done?'':dates(x)}</button>${x.notes?`<button class="more" data-x="${esc(x.id)}" aria-expanded="${isOpen(x)}" aria-label="Description of ${esc(x.text)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button>${isOpen(x)?`<p class="desc">${esc(x.notes)}</p>`:''}`:''}</li>`;
