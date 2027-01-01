@@ -20,7 +20,7 @@ async function create(o,input){const t=input.value;input.value='';if(!await save
 const setOn=x=>iso(new Date(x.created)),stamp=d=>d===today()?Date.now():par(d).getTime()+432e5;
 const short=s=>fmt(s,s.slice(0,4)===today().slice(0,4)?{weekday:'short',day:'numeric',month:'short'}:{day:'numeric',month:'short',year:'numeric'});
 const left=s=>{const n=Math.round((par(s)-par(today()))/864e5);return n===0?'today':n===1?'tomorrow':n>0?'in '+n+' days':n===-1?'1 day late':-n+' days late'};
-const dates=x=>`<span class="dates"><span><small>Set</small>${esc(short(setOn(x)))}</span><span class="${!x.due?'nil':x.due<today()?'late':x.due<=shift(today(),1)?'soon':'fine'}"><small>Deadline</small>${x.due?esc(short(x.due))+` <em>${left(x.due)}</em>`:'∞ Ongoing'}</span></span>`;
+const dates=x=>`<span class="dates"><span><small>Set</small>${esc(short(setOn(x)))}</span><span class="${!x.due?'nil':x.due<today()?'late':x.due<=shift(today(),1)?'soon':'fine'}"><small>Deadline</small>${x.due?esc(short(x.due))+` <em>${left(x.due)}</em>`:'∞ Ongoing'}</span></span>`;
 const opened_=new Set();let query='';
 const isOpen=x=>opened_.has(x.id)||!!(query&&x.done&&x.notes.toLowerCase().includes(query));
 const row=x=>`<li class="${x.done?'done':''}"><button class="tick" data-t="${esc(x.id)}" aria-label="${x.done?'Move back to To do':'Mark as done'}: ${esc(x.text)}">${TICK}</button><button class="it" data-e="${esc(x.id)}"><span class="ti">${esc(x.text)}</span>${x.done?'':dates(x)}</button>${x.notes?`<button class="more" data-x="${esc(x.id)}" aria-expanded="${isOpen(x)}" aria-label="Description of ${esc(x.text)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button>${isOpen(x)?`<p class="desc">${esc(x.notes)}</p>`:''}`:''}</li>`;
@@ -153,7 +153,14 @@ $('exp').onclick=async()=>{const n='To do and done '+today()+'.json',f=new File(
   const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9000)};
 $('imp').onclick=()=>$('file').click();
 $('file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const j=JSON.parse(await f.text()),l=j.items.map(valid).filter(x=>x&&beats(x,all.get(x.id))).map(x=>({...x,dirty:1}));await keep(l);soon();$('sd').close();toast(l.length+' item'+(l.length===1?'':'s')+' imported')}catch{toast('That file is not an export from this app')}};
+try{if(sessionStorage.getItem('view')==='done')view='done';sessionStorage.removeItem('view')}catch{}
 render();load().then(sync,()=>{toast('This browser is blocking storage, so nothing can be saved here')});
 navigator.storage?.persist?.();
-if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+// update itself: look for a new version on opening or returning, then reload once nothing is half typed
+if('serviceWorker'in navigator){const sw=navigator.serviceWorker,had=!!sw.controller;let ready=false,last=0,reg;
+  const swap=()=>{if(ready&&!document.querySelector('dialog[open]')&&!['what','info','did'].some(i=>$(i).value)){try{sessionStorage.setItem('view',view)}catch{}ready=false;location.reload()}};
+  const look=()=>{if(reg&&!document.hidden&&navigator.onLine&&Date.now()-last>30000){last=Date.now();reg.update().catch(()=>{})}};
+  sw.addEventListener('controllerchange',()=>{if(had){ready=true;swap()}});
+  sw.register('sw.js').then(r=>{reg=r;look()}).catch(()=>{});
+  addEventListener('focus',look);addEventListener('pageshow',look);document.addEventListener('visibilitychange',()=>{look();swap()});setInterval(()=>{swap();look()},15000)}
 }
