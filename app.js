@@ -8,7 +8,7 @@ const fmt=(s,o)=>par(s).toLocaleDateString('en-GB',o),ok=s=>/^\d{4}-\d\d-\d\d$/.
 const long=s=>fmt(s,{weekday:'long',day:'numeric',month:'long',year:s.slice(0,4)===today().slice(0,4)?undefined:'numeric'});
 const near=s=>{const t=today();return s===t?'Today':s===shift(t,1)?'Tomorrow':s===shift(t,-1)?'Yesterday':''};
 const monday=()=>{const t=today();return shift(t,8-(par(t).getDay()||7))};
-let items=[],live=false,view='todo',pick='today',sel=null,month=null,editing=null,tt,shown=30,lastDay=today();
+let items=[],live=false,view='todo',pick='today',setd=null,sel=null,month=null,editing=null,tt,shown=30,lastDay=today();
 const TICK='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path d="M7.5 12.4l3 3 6-6.4"/></svg>';
 
 function toast(m,undo){clearTimeout(tt);const t=$('toast');t.firstChild.textContent=m;t.lastChild.hidden=!undo;t.lastChild.onclick=()=>{t.hidden=true;undo()};t.hidden=false;tt=setTimeout(()=>t.hidden=true,undo?8000:5000)}
@@ -17,7 +17,11 @@ const save=async o=>{const c=all.get(o.id);o={text:'',notes:'',due:null,done:fal
 const put=(id,o)=>save({id,...o});
 async function create(o,input){const t=input.value;input.value='';if(!await save({id:crypto.randomUUID(),...o})){if(!input.value)input.value=t;return false}return true}
 
-const row=(x,sub,late)=>`<li class="${x.done?'done':''}"><button class="tick" data-t="${esc(x.id)}" aria-label="${x.done?'Move back to To do':'Mark as done'}: ${esc(x.text)}">${TICK}</button><button class="it" data-e="${esc(x.id)}"><span>${esc(x.text)}</span>${sub?`<small class="${late?'late':''}">${esc(sub)}</small>`:''}${x.notes?`<small>${esc(x.notes)}</small>`:''}</button></li>`;
+const setOn=x=>iso(new Date(x.created)),stamp=d=>d===today()?Date.now():par(d).getTime()+432e5;
+const short=s=>fmt(s,s.slice(0,4)===today().slice(0,4)?{weekday:'short',day:'numeric',month:'short'}:{day:'numeric',month:'short',year:'numeric'});
+const left=s=>{const n=Math.round((par(s)-par(today()))/864e5);return n===0?'today':n===1?'tomorrow':n>0?'in '+n+' days':n===-1?'1 day late':-n+' days late'};
+const dates=x=>`<span class="dates"><span><small>Set</small>${esc(short(setOn(x)))}</span><span class="${!x.due?'nil':x.due<today()?'late':x.due===today()?'now':''}"><small>Deadline</small>${x.due?esc(short(x.due))+` <em>${left(x.due)}</em>`:'None'}</span></span>`;
+const row=x=>`<li class="${x.done?'done':''}"><button class="tick" data-t="${esc(x.id)}" aria-label="${x.done?'Move back to To do':'Mark as done'}: ${esc(x.text)}">${TICK}</button><button class="it" data-e="${esc(x.id)}"><span class="ti">${esc(x.text)}</span>${x.done?'':dates(x)}${x.notes?`<small>${esc(x.notes)}</small>`:''}</button></li>`;
 const list=a=>`<ul>${a.join('')}</ul>`;
 function html(el,h){if(el._h===h)return;const a=document.activeElement,k=el.contains(a)&&['t','e','day'].find(k=>a.dataset[k]),v=k&&a.dataset[k];el.innerHTML=el._h=h;if(k)[...el.querySelectorAll('[data-'+k+']')].find(b=>b.dataset[k]===v)?.focus()}
 const block=(d,body)=>`<div class="day"><div class="num" aria-hidden="true"><b>${par(d).getDate()}</b>${fmt(d,{weekday:'short'})}</div><div><h3>${near(d)||long(d)}</h3>${body}</div></div>`;
@@ -29,11 +33,11 @@ function render(){
   $('date').textContent=fmt(T,{weekday:'long',day:'numeric',month:'long'});
   // plan ahead
   document.querySelectorAll('[data-d]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.d===pick));
-  $('pk').classList.toggle('on',ok(pick));$('pt').textContent=ok(pick)?fmt(pick,{weekday:'short',day:'numeric',month:'short'}):'Pick a day';if(!ok(pick))$('due').value='';
+  $('pk').classList.toggle('on',ok(pick));$('pt').textContent=ok(pick)?short(pick):'Pick a day';if(!ok(pick))$('due').value='';$('st').textContent=setd?short(setd):'Today';$('set').value=setd||T;
   open.sort((a,b)=>(a.due||'9')<(b.due||'9')?-1:(a.due||'9')>(b.due||'9')?1:a.created-b.created);
-  const late=open.filter(x=>x.due&&x.due<T),tm=shift(T,1),wk=shift(T,7),G=[['Today',x=>x.due===T],['Tomorrow',x=>x.due===tm],['Next 7 days',x=>x.due>tm&&x.due<wk,1],['Later',x=>x.due>=wk,2],['No date',x=>!x.due]];
-  if(live)html($('tl'),(late.length?`<div class="gh"><h3 class="late">Overdue</h3><button id="mv" class="link">Move to today</button></div>${list(late.map(x=>row(x,fmt(x.due,{weekday:'short',day:'numeric',month:'short'}),1)))}`:'')
-    +G.map(([n,f,s])=>{const r=open.filter(f);return r.length?`<div class="gh"><h3>${n}</h3></div>${list(r.map(x=>row(x,s?fmt(x.due,s===1?{weekday:'long'}:{weekday:'short',day:'numeric',month:'short',year:x.due.slice(0,4)===T.slice(0,4)?undefined:'numeric'}):'')))}`:''}).join('')
+  const late=open.filter(x=>x.due&&x.due<T),tm=shift(T,1),wk=shift(T,7),G=[['Due today',x=>x.due===T],['Due tomorrow',x=>x.due===tm],['Next 7 days',x=>x.due>tm&&x.due<wk],['Later',x=>x.due>=wk],['No deadline',x=>!x.due]];
+  if(live)html($('tl'),(late.length?`<div class="gh"><h3 class="late">Overdue</h3><button id="mv" class="link">Move to today</button></div>${list(late.map(row))}`:'')
+    +G.map(([n,f])=>{const r=open.filter(f);return r.length?`<div class="gh"><h3>${n}</h3></div>${list(r.map(row))}`:''}).join('')
     +(open.length?'':'<p class="none">Nothing planned. Add something above and it will wait here until you tick it off.</p>'));
   // look back
   const q=$('q').value.trim().toLowerCase(),n={},p={};done.forEach(x=>n[x.doneOn]=(n[x.doneOn]||0)+1);open.forEach(x=>{if(x.due)p[x.due]=(p[x.due]||0)+1});
@@ -53,11 +57,15 @@ function render(){
 }
 const show2=v=>{view=v;scrollTo(0,0);render()};
 $('t-todo').onclick=()=>show2('todo');$('t-done').onclick=()=>show2('done');
-// adding
-$('fa').addEventListener('mousedown',e=>{if(e.target.closest('.chip')&&!e.target.closest('#pk'))e.preventDefault()});
+// adding: the date choices open with the box, and close only after a tap outside has finished, so the tap still lands
+let held=false;const shut=()=>{if(!$('fa').contains(document.activeElement))$('fa').classList.remove('open')};
+$('fa').addEventListener('focusin',()=>$('fa').classList.add('open'));$('fa').addEventListener('focusout',()=>setTimeout(()=>held||shut()));
+addEventListener('pointerdown',()=>held=true,true);for(const n of['pointerup','pointercancel'])addEventListener(n,()=>setTimeout(()=>{held=false;shut()},60),true);
+$('fa').addEventListener('mousedown',e=>{if(e.target.closest('.chip')&&!e.target.closest('label'))e.preventDefault()});
 document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{pick=b.dataset.d;render();$('what').focus()});
+$('set').onchange=e=>{setd=e.target.value===today()?null:e.target.value||null;render()};
 $('due').onchange=e=>{pick=e.target.value||'today';render()};
-$('fa').onsubmit=async e=>{e.preventDefault();const i=$('what'),text=i.value.trim();i.focus();if(!text)return;const due=pick==='today'?today():pick==='tomorrow'?shift(today(),1):pick==='week'?monday():pick||null;if(await create({text,due},i)&&due!==today())toast('Added for '+(due?near(due)||long(due):'no set date').replace(/^T(?=omorrow)/,'t'))};
+$('fa').onsubmit=async e=>{e.preventDefault();const i=$('what'),text=i.value.trim();i.focus();if(!text)return;const due=pick==='today'?today():pick==='tomorrow'?shift(today(),1):pick==='week'?monday():pick||null,s=setd||today();if(due&&due<s){toast('The deadline is before the set date');return}if(await create({text,due,created:stamp(s)},i)){setd=null;render();if(due!==today())toast(due?'Added, deadline '+(near(due).toLowerCase()||long(due)):'Added with no deadline')}};
 $('fd').onsubmit=e=>{e.preventDefault();const i=$('did'),text=i.value.trim(),d=sel||today();i.focus();if(text)create(d>today()?{text,due:d}:{text,done:true,doneOn:d,doneAt:d===today()?Date.now():null},i)};
 $('q').oninput=()=>{shown=30;render()};
 const mon=n=>{const f=par((month||(sel||today()).slice(0,7))+'-01');f.setMonth(f.getMonth()+n);month=iso(f).slice(0,7);render()};
@@ -73,10 +81,10 @@ document.querySelector('main').addEventListener('click',async e=>{
   if(b)edit(b.dataset.e);
 });
 // editing
-function edit(id){const x=items.find(y=>y.id===id);if(!x)return;editing=id;$('e-dl').textContent=x.done?'Done on':'Due';$('e-date').required=!!x.done;$('e-date').max=x.done?today():'';$('e-text').value=x.text;$('e-date').value=(x.done?x.doneOn:x.due)||'';$('e-notes').value=x.notes||'';$('e-clr').hidden=!!x.done;$('ed').showModal()}
-$('ed').onclose=()=>editing=null;$('e-x').onclick=()=>$('ed').close();$('e-clr').onclick=()=>$('e-date').value='';
+function edit(id){const x=items.find(y=>y.id===id);if(!x)return;editing=id;$('e-dl').textContent=x.done?'Done on':'Deadline';$('e-set').value=setOn(x);$('e-set').max=x.done?today():'';$('e-date').required=!!x.done;$('e-date').max=x.done?today():'';$('e-text').value=x.text;$('e-date').value=(x.done?x.doneOn:x.due)||'';$('e-notes').value=x.notes||'';$('e-clr').hidden=!!x.done;$('e-date').min=$('e-set').value;$('ed').showModal()}
+$('e-set').onchange=()=>$('e-date').min=$('e-set').value;$('ed').onclose=()=>editing=null;$('e-x').onclick=()=>$('ed').close();$('e-clr').onclick=()=>$('e-date').value='';
 $('fe').onsubmit=async e=>{e.preventDefault();const x=items.find(y=>y.id===editing),text=$('e-text').value.trim();if(!x){$('ed').close();return}if(!text){$('e-text').focus();return}
-  const d=$('e-date').value||null,o={text,notes:$('e-notes').value.trim(),...(x.done?{doneOn:d}:{due:d})};if(Object.keys(o).every(k=>o[k]===(x[k]??null))||await put(x.id,o))$('ed').close()};
+  const d=$('e-date').value||null,o={text,notes:$('e-notes').value.trim(),...(x.done?{doneOn:d}:{due:d})},s=$('e-set').value;if(ok(s)&&s!==setOn(x))o.created=stamp(s);if(Object.keys(o).every(k=>o[k]===(x[k]??null))||await put(x.id,o))$('ed').close()};
 $('e-del').onclick=async()=>{const x=items.find(y=>y.id===editing);if(x&&await put(x.id,{deleted:true})){$('ed').close();toast('Deleted',()=>put(x.id,{deleted:false}))}};
 setInterval(()=>{const t=today();if(t!==lastDay){lastDay=t;render()}},30000);
 
