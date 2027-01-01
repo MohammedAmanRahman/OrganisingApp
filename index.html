@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8">
+<title>To do and done</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer"><meta name="theme-color" content="#1746d1">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="To do">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head><body>
+<header class="band"><div class="bar"><b>To do and done</b><button id="sync"></button></div>
+<div class="now"><h1 id="date"></h1><p id="sum" aria-live="polite">Loading your lists</p></div>
+<div class="tabs" role="tablist"><button id="t-todo" role="tab" aria-controls="todo">To do</button><button id="t-done" role="tab" aria-controls="done">What was done</button></div></header>
+<main><section id="todo" role="tabpanel" aria-labelledby="t-todo"><h2>To do</h2>
+<form class="add" id="fa"><input id="what" aria-label="New task" placeholder="What needs doing?" maxlength="500" autocomplete="off">
+<div class="row"><button type="button" class="chip" data-d="today">Today</button><button type="button" class="chip" data-d="tomorrow">Tomorrow</button><button type="button" class="chip" data-d="">No date</button><input type="date" id="due" aria-label="Or pick a due date"><button class="main">Add task</button></div></form>
+<div id="tl"></div></section>
+<section id="done" role="tabpanel" aria-labelledby="t-done"><h2>What was done</h2>
+<div style="margin-top:14px"><input id="q" type="search" aria-label="Search everything you have done" placeholder="Search everything you have done"></div>
+<div id="byday"><div class="cal"><div class="mh"><button class="sq" id="mp" aria-label="Previous month">‹</button><b id="mn"></b><button class="sq" id="mx" aria-label="Next month">›</button></div><div class="g" id="grid"></div></div>
+<div class="dh"><h3 id="dn"></h3><button class="sq" id="dp" aria-label="Previous day">‹</button><button id="dt" class="soft">Today</button><button class="sq" id="dx" aria-label="Next day">›</button></div>
+<form class="in" id="fd"><input id="did" aria-label="Something you did on this day" placeholder="Log something you did" maxlength="500" autocomplete="off"><button class="main">Log it</button></form></div>
+<div id="dl"></div></section></main>
+<footer><div><p id="bk">Everything is saved on this device, so the app works offline.</p><button class="soft" id="setup">Sync settings</button><button class="soft" id="exp">Export a copy</button><button class="soft" id="imp">Import</button><input type="file" id="file" accept=".json,application/json" aria-label="File to import" hidden></div></footer>
+<dialog id="sd" aria-labelledby="sdh"><form method="dialog" id="fs"><h2 id="sdh" style="margin-bottom:10px">Sync with Google Drive</h2>
+<p style="margin:0 0 14px">Enter these once on each device. On a second device, paste a copied sync code into the first box and it fills in both.</p>
+<label>Web app address<input id="s-url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/.../exec"></label>
+<label>Sync key<input id="s-key" type="password" autocomplete="off"></label><p id="s-msg" class="late" role="alert" style="margin:0 0 12px" hidden></p>
+<div class="row"><button type="button" id="s-copy" class="soft">Copy sync code</button><button type="button" id="s-x" class="soft" style="margin-left:auto">Cancel</button><button class="main" style="margin:0">Connect</button></div></form></dialog>
+<dialog id="ed" aria-labelledby="edh"><form method="dialog" id="fe"><h2 id="edh" style="margin-bottom:16px">Edit</h2>
+<label>Title<input id="e-text" maxlength="500"></label><label><span id="e-dl">Due date</span><input id="e-date" type="date"></label><label>Notes<textarea id="e-notes" maxlength="20000"></textarea></label>
+<div class="row"><button type="button" id="e-del" class="late">Delete</button><button type="button" id="e-x" class="soft" style="margin-left:auto">Cancel</button><button class="main" style="margin:0">Save</button></div></form></dialog>
+<div id="toast" role="status" hidden><span></span><button>Undo</button></div>
+<script src="app.js"></script></body></html>
