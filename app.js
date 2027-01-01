@@ -35,7 +35,7 @@ function render(){
   $('date').textContent=fmt(T,{weekday:'long',day:'numeric',month:'long'});
   // plan ahead
   document.querySelectorAll('[data-d]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.d===pick));
-  $('pk').classList.toggle('on',ok(pick));$('pt').textContent=ok(pick)?short(pick):'Pick a day';if(!ok(pick))$('due').value='';$('st').textContent=setd?short(setd):'Today';$('set').value=setd||T;
+  $('pk').classList.toggle('on',ok(pick));$('pt').textContent=ok(pick)?short(pick):'Pick a day';if(!ok(pick))$('due').value='';$('sn').setAttribute('aria-pressed',!setd);$('sk').classList.toggle('on',!!setd);$('st').textContent=setd?short(setd):'Pick a day';$('set').value=setd||'';
   open.sort((a,b)=>(a.due||'9')<(b.due||'9')?-1:(a.due||'9')>(b.due||'9')?1:a.created-b.created);
   const late=open.filter(x=>x.due&&x.due<T),tm=shift(T,1),wk=shift(T,7),G=[['Due today',x=>x.due===T],['Due tomorrow',x=>x.due===tm],['Next 7 days',x=>x.due>tm&&x.due<wk],['Later',x=>x.due>=wk],['No deadline',x=>!x.due]];
   if(live)html($('tl'),(late.length?`<div class="gh"><h3 class="late">Overdue</h3><button id="mv" class="link">Move to today</button></div>${list(late.map(row))}`:'')
@@ -65,6 +65,7 @@ $('fa').addEventListener('focusin',()=>$('fa').classList.add('open'));$('fa').ad
 addEventListener('pointerdown',()=>held=true,true);for(const n of['pointerup','pointercancel'])addEventListener(n,()=>setTimeout(()=>{held=false;shut()},60),true);
 $('fa').addEventListener('mousedown',e=>{if(e.target.closest('.chip')&&!e.target.closest('label'))e.preventDefault()});
 document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{pick=b.dataset.d;render();$('what').focus()});
+$('sn').onclick=()=>{setd=null;render();$('what').focus()};
 $('set').onchange=e=>{setd=e.target.value===today()?null:e.target.value||null;render()};
 $('due').onchange=e=>{pick=e.target.value||'today';render()};
 $('fa').onsubmit=async e=>{e.preventDefault();const i=$('what'),text=i.value.trim();i.focus();if(!text)return;const due=pick==='today'?today():pick==='tomorrow'?shift(today(),1):pick==='week'?monday():pick||null,s=setd||today();if(due&&due<s){toast('The deadline is before the set date');return}const notes=$('info').value.trim();$('info').value='';if(!await create({text,notes,due,created:stamp(s)},i)){$('info').value=notes;return}{setd=null;render();if(due!==today())toast(due?'Added, deadline '+(near(due).toLowerCase()||long(due)):'Added with no deadline')}};
