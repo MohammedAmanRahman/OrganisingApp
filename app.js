@@ -21,9 +21,11 @@ const setOn=x=>iso(new Date(x.created)),stamp=d=>d===today()?Date.now():par(d).g
 const short=s=>fmt(s,s.slice(0,4)===today().slice(0,4)?{weekday:'short',day:'numeric',month:'short'}:{day:'numeric',month:'short',year:'numeric'});
 const left=s=>{const n=Math.round((par(s)-par(today()))/864e5);return n===0?'today':n===1?'tomorrow':n>0?'in '+n+' days':n===-1?'1 day late':-n+' days late'};
 const dates=x=>`<span class="dates"><span><small>Set</small>${esc(short(setOn(x)))}</span><span class="${!x.due?'nil':x.due<today()?'late':x.due===today()?'now':''}"><small>Deadline</small>${x.due?esc(short(x.due))+` <em>${left(x.due)}</em>`:'None'}</span></span>`;
-const row=x=>`<li class="${x.done?'done':''}"><button class="tick" data-t="${esc(x.id)}" aria-label="${x.done?'Move back to To do':'Mark as done'}: ${esc(x.text)}">${TICK}</button><button class="it" data-e="${esc(x.id)}"><span class="ti">${esc(x.text)}</span>${x.done?'':dates(x)}${x.notes?`<small>${esc(x.notes)}</small>`:''}</button></li>`;
+const opened_=new Set();let query='';
+const isOpen=x=>opened_.has(x.id)||!!(query&&x.done&&x.notes.toLowerCase().includes(query));
+const row=x=>`<li class="${x.done?'done':''}"><button class="tick" data-t="${esc(x.id)}" aria-label="${x.done?'Move back to To do':'Mark as done'}: ${esc(x.text)}">${TICK}</button><button class="it" data-e="${esc(x.id)}"><span class="ti">${esc(x.text)}</span>${x.done?'':dates(x)}</button>${x.notes?`<button class="more" data-x="${esc(x.id)}" aria-expanded="${isOpen(x)}" aria-label="Description of ${esc(x.text)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button>${isOpen(x)?`<p class="desc">${esc(x.notes)}</p>`:''}`:''}</li>`;
 const list=a=>`<ul>${a.join('')}</ul>`;
-function html(el,h){if(el._h===h)return;const a=document.activeElement,k=el.contains(a)&&['t','e','day'].find(k=>a.dataset[k]),v=k&&a.dataset[k];el.innerHTML=el._h=h;if(k)[...el.querySelectorAll('[data-'+k+']')].find(b=>b.dataset[k]===v)?.focus()}
+function html(el,h){if(el._h===h)return;const a=document.activeElement,k=el.contains(a)&&['t','e','x','day'].find(k=>a.dataset[k]),v=k&&a.dataset[k];el.innerHTML=el._h=h;if(k)[...el.querySelectorAll('[data-'+k+']')].find(b=>b.dataset[k]===v)?.focus()}
 const block=(d,body)=>`<div class="day"><div class="num" aria-hidden="true"><b>${par(d).getDate()}</b>${fmt(d,{weekday:'short'})}</div><div><h3>${near(d)||long(d)}</h3>${body}</div></div>`;
 
 function render(){
@@ -40,7 +42,7 @@ function render(){
     +G.map(([n,f])=>{const r=open.filter(f);return r.length?`<div class="gh"><h3>${n}</h3></div>${list(r.map(row))}`:''}).join('')
     +(open.length?'':'<p class="none">Nothing planned. Add something above and it will wait here until you tick it off.</p>'));
   // look back
-  const q=$('q').value.trim().toLowerCase(),n={},p={};done.forEach(x=>n[x.doneOn]=(n[x.doneOn]||0)+1);open.forEach(x=>{if(x.due)p[x.due]=(p[x.due]||0)+1});
+  const q=query=$('q').value.trim().toLowerCase(),n={},p={};done.forEach(x=>n[x.doneOn]=(n[x.doneOn]||0)+1);open.forEach(x=>{if(x.due)p[x.due]=(p[x.due]||0)+1});
   const m=month||(sel||T).slice(0,7),f=par(m+'-01'),len=new Date(f.getFullYear(),f.getMonth()+1,0).getDate();
   $('mn').textContent=f.toLocaleDateString('en-GB',{month:'long',year:'numeric'});
   html($('grid'),['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>`<span>${d}</span>`).join('')+Array.from({length:len},(_,i)=>{const d=m+'-'+String(i+1).padStart(2,'0');return`<button data-day="${d}" ${i?'':`style="grid-column:${(f.getDay()+6)%7+1}"`} class="${d===T?'tod ':''}${d===sel?'sel':''}" aria-label="${long(d)}, ${n[d]||0} done, ${p[d]||0} to do" aria-pressed="${d===sel}">${i+1}<i>${n[d]?'<u class="g"></u>':''}${p[d]?'<u class="b"></u>':''}</i></button>`}).join(''));
@@ -65,13 +67,14 @@ $('fa').addEventListener('mousedown',e=>{if(e.target.closest('.chip')&&!e.target
 document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{pick=b.dataset.d;render();$('what').focus()});
 $('set').onchange=e=>{setd=e.target.value===today()?null:e.target.value||null;render()};
 $('due').onchange=e=>{pick=e.target.value||'today';render()};
-$('fa').onsubmit=async e=>{e.preventDefault();const i=$('what'),text=i.value.trim();i.focus();if(!text)return;const due=pick==='today'?today():pick==='tomorrow'?shift(today(),1):pick==='week'?monday():pick||null,s=setd||today();if(due&&due<s){toast('The deadline is before the set date');return}if(await create({text,due,created:stamp(s)},i)){setd=null;render();if(due!==today())toast(due?'Added, deadline '+(near(due).toLowerCase()||long(due)):'Added with no deadline')}};
+$('fa').onsubmit=async e=>{e.preventDefault();const i=$('what'),text=i.value.trim();i.focus();if(!text)return;const due=pick==='today'?today():pick==='tomorrow'?shift(today(),1):pick==='week'?monday():pick||null,s=setd||today();if(due&&due<s){toast('The deadline is before the set date');return}const notes=$('info').value.trim();$('info').value='';if(!await create({text,notes,due,created:stamp(s)},i)){$('info').value=notes;return}{setd=null;render();if(due!==today())toast(due?'Added, deadline '+(near(due).toLowerCase()||long(due)):'Added with no deadline')}};
 $('fd').onsubmit=e=>{e.preventDefault();const i=$('did'),text=i.value.trim(),d=sel||today();i.focus();if(text)create(d>today()?{text,due:d}:{text,done:true,doneOn:d,doneAt:d===today()?Date.now():null},i)};
 $('q').oninput=()=>{shown=30;render()};
 const mon=n=>{const f=par((month||(sel||today()).slice(0,7))+'-01');f.setMonth(f.getMonth()+n);month=iso(f).slice(0,7);render()};
 $('mp').onclick=()=>mon(-1);$('mx').onclick=()=>mon(1);$('mn').onclick=()=>{sel=month=null;render()};
 document.querySelector('main').addEventListener('click',async e=>{
-  const c=e.target.closest('[data-day]'),t=e.target.closest('[data-t]'),b=e.target.closest('[data-e]'),id=e.target.id;
+  const c=e.target.closest('[data-day]'),t=e.target.closest('[data-t]'),b=e.target.closest('[data-e]'),w=e.target.closest('[data-x]'),id=e.target.id;
+  if(w){const k=w.dataset.x;opened_.has(k)?opened_.delete(k):opened_.add(k);render()}
   if(c){sel=sel===c.dataset.day?null:c.dataset.day;month=c.dataset.day.slice(0,7);render()}
   if(id==='alld'){sel=month=null;render()}
   if(id==='more'){shown+=60;render()}
