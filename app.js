@@ -24,7 +24,7 @@ const pair=(a,b,c,d)=>`<span class="dates"><span><small>${a}</small>${esc(b)}</s
 const dates=(x,m)=>m==='c'?pair('Set',short(setOn(x)),['Completed',short(x.doneOn)],'fine'):m==='x'?pair('Set',short(setOn(x)),['Deleted',short(iso(new Date(x.edited)))],'late'):`<span class="dates"><span><small>Set</small>${esc(short(setOn(x)))}</span><span class="${!x.due?'nil':x.due<today()?'late':x.due<=shift(today(),1)?'soon':'fine'}"><small>Deadline</small>${x.due?esc(short(x.due))+` <em>${left(x.due)}</em>`:'∞ Ongoing'}</span></span>`;
 const opened_=new Set();let query='';
 const isOpen=x=>opened_.has(x.id)||!!(query&&x.done&&x.notes.toLowerCase().includes(query));
-const ACTS={t:[['ask','done','yes','Completed'],['ask','remove','no','Remove']],c:[['act','back','','Move back to To do'],['ask','remove','no','Remove']],x:[['act','restore','','Restore'],['ask','purge','no','Delete permanently']]};
+const ACTS={t:[['ask','done','yes','Completed'],['act','dead','','Update deadline'],['ask','remove','no','Remove']],c:[['act','back','','Move back to To do'],['ask','remove','no','Remove']],x:[['act','restore','','Restore'],['ask','purge','no','Delete permanently']]};
 const row=(x,m)=>{m='cx'.includes(m)?m:x.done?'':'t';return`<li class="${x.done&&m!=='x'?'done':''}">${m==='x'?'<span class="gap"></span>':`<button class="tick" data-t="${esc(x.id)}" aria-label="${x.done?'Move back to To do':'Mark as done'}: ${esc(x.text)}">${TICK}</button>`}<button class="it" data-${m==='x'?'x':'e'}="${esc(x.id)}"><span class="ti">${esc(x.text)}</span>${m?dates(x,m):''}</button>${x.notes||m?`<button class="more" data-x="${esc(x.id)}" aria-expanded="${isOpen(x)}" aria-label="${m?'Details and options for':'Description of'} ${esc(x.text)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button>${isOpen(x)?`<div class="desc">${x.notes?`<p>${esc(x.notes)}</p>`:''}${m==='c'&&x.due?`<p class="was">Deadline was ${esc(long(x.due))}</p>`:''}${m?`<div class="acts">${ACTS[m].map(([k,v,c,l])=>`<button class="${c}" data-${k}="${v}" data-id="${esc(x.id)}">${l}</button>`).join('')}</div>`:''}</div>`:''}`:''}</li>`};
 function other(){const T=today(),c=tab==='completed',bin=[...all.values()].filter(x=>x.deleted&&x.text),on=c?x=>x.doneOn:x=>iso(new Date(x.edited));
   const r=(c?items.filter(x=>x.done&&ok(x.doneOn)):bin).sort((a,b)=>on(a)<on(b)?1:on(a)>on(b)?-1:c?(b.doneAt||b.created)-(a.doneAt||a.created):b.edited-a.edited),G=[['Today',d=>d>=T],['Yesterday',d=>d===shift(T,-1)],['Last 7 days',d=>d<shift(T,-1)&&d>shift(T,-7)],['Earlier',d=>d<=shift(T,-7)]];
@@ -85,7 +85,7 @@ $('mp').onclick=()=>mon(-1);$('mx').onclick=()=>mon(1);$('mn').onclick=()=>{sel=
 document.querySelector('main').addEventListener('click',async e=>{
   const c=e.target.closest('[data-day]'),t=e.target.closest('[data-t]'),b=e.target.closest('[data-e]'),w=e.target.closest('[data-x]'),id=e.target.id;
   const a=e.target.closest('[data-ask]'),h=e.target.closest('[data-act]');if(a)ask2(a.dataset.ask,a.dataset.id);
-  if(h){const x=all.get(h.dataset.id),k=h.dataset.act;if(x){const was=k==='back'?{done:x.done,doneOn:x.doneOn,doneAt:x.doneAt}:{deleted:true};if(await put(x.id,k==='back'?{done:false,doneOn:null,doneAt:null}:{deleted:false})){opened_.delete(x.id);render();toast(k==='back'?'Moved back to To do':'Restored to '+(x.done?'Completed':'To do'),()=>put(x.id,was))}}}
+  if(h?.dataset.act==='dead')redate(h.dataset.id);else if(h){const x=all.get(h.dataset.id),k=h.dataset.act;if(x){const was=k==='back'?{done:x.done,doneOn:x.doneOn,doneAt:x.doneAt}:{deleted:true};if(await put(x.id,k==='back'?{done:false,doneOn:null,doneAt:null}:{deleted:false})){opened_.delete(x.id);render();toast(k==='back'?'Moved back to To do':'Restored to '+(x.done?'Completed':'To do'),()=>put(x.id,was))}}}
   if(id==='morel'){cap+=200;render()}
   if(w){const k=w.dataset.x;opened_.has(k)?opened_.delete(k):opened_.add(k);render()}
   if(c){sel=sel===c.dataset.day?null:c.dataset.day;month=c.dataset.day.slice(0,7);render()}
@@ -103,6 +103,17 @@ async function remove(x){if(await put(x.id,{deleted:true})){opened_.delete(x.id)
 function ask2(kind,id){const x=all.get(id);if(!x)return;const d=kind==='done',p=kind==='purge';$('cd').className=d?'yes':'no';$('c-q').textContent=d?'Are you sure it is completed?':p?'Are you sure you want to permanently delete?':'Are you sure you want to remove?';$('c-t').textContent=x.text;$('c-w').textContent=p?'This cannot be undone. It will be gone from all your devices.':'';$('c-y').textContent=d?'Yes, completed':p?'Yes, delete':'Yes, remove';
   $('c-y').onclick=()=>{$('cd').close();const now=all.get(id);if(now&&(p?now.deleted:!now.deleted&&!(d&&now.done)))(d?finish:p?purge:remove)(now)};$('cd').showModal()}
 $('c-n').onclick=()=>$('cd').close();
+// a new deadline
+let rd=null;
+const quick={today,tomorrow:()=>shift(today(),1),week:monday,'':()=>null};
+function paint(){const x=all.get(rd.id),s=x?setOn(x):'',n=rd.due,same=n===(x?.due||null),say=d=>d?short(d)+' ('+left(d)+')':'∞ Ongoing',bad=!!n&&n<s;
+  document.querySelectorAll('[data-r]').forEach(b=>{const v=quick[b.dataset.r]();b.setAttribute('aria-pressed',!same&&n===v);b.disabled=!!v&&v<s});$('r-date').min=s;$('r-date').value=n||'';
+  $('r-w').textContent='Now: '+say(x?.due);$('r-n').textContent=same?'Pick a new deadline.':bad?'That is before the task was set ('+short(s)+').':'New: '+say(n);$('r-n').className=bad?'late':same?'':'new';$('r-y').disabled=same||bad}
+function redate(id){const x=all.get(id);if(!x||x.done||x.deleted)return;rd={id,due:x.due||null};$('r-t').textContent=x.text;paint();$('rd').showModal()}
+document.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{rd.due=quick[b.dataset.r]();paint()});
+$('r-date').onchange=e=>{rd.due=e.target.value||null;paint()};$('r-c').onclick=()=>$('rd').close();
+$('fr').onsubmit=async e=>{e.preventDefault();const{id,due}=rd,x=all.get(id);if(!x||x.done||x.deleted){$('rd').close();toast('That task is no longer in To do');return}if($('r-y').disabled)return;const was=x.due||null;
+  if(await put(id,{due})){$('rd').close();toast(due?'Deadline is now '+(near(due).toLowerCase()||short(due)):'Now ongoing',()=>put(id,{due:was}))}};
 // editing
 function edit(id){const x=items.find(y=>y.id===id);if(!x)return;editing=id;$('e-dl').textContent=x.done?'Done on':'Deadline';$('e-set').value=setOn(x);$('e-set').max=x.done?today():'';$('e-date').required=!!x.done;$('e-date').max=x.done?today():'';$('e-text').value=x.text;$('e-date').value=(x.done?x.doneOn:x.due)||'';$('e-notes').value=x.notes||'';$('e-clr').hidden=!!x.done;$('e-date').min=$('e-set').value;$('ed').showModal()}
 $('e-set').onchange=()=>$('e-date').min=$('e-set').value;$('ed').onclose=()=>editing=null;$('e-x').onclick=()=>$('ed').close();$('e-clr').onclick=()=>$('e-date').value='';
