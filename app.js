@@ -8,7 +8,7 @@ const fmt=(s,o)=>par(s).toLocaleDateString('en-GB',o),ok=s=>/^\d{4}-\d\d-\d\d$/.
 const long=s=>fmt(s,{weekday:'long',day:'numeric',month:'long',year:s.slice(0,4)===today().slice(0,4)?undefined:'numeric'});
 const near=s=>{const t=today();return s===t?'Today':s===shift(t,1)?'Tomorrow':s===shift(t,-1)?'Yesterday':''};
 const monday=()=>{const t=today();return shift(t,8-(par(t).getDay()||7))};
-let items=[],live=false,view='todo',tab='todo',cap=100,pick='today',setd=null,sel=null,month=null,editing=null,tt,shown=30,rows_=60,lastDay=today(),rep=false;
+let items=[],live=false,view='todo',tab='todo',cap=100,pick='today',setd=null,sel=null,month=null,editing=null,tt,shown=30,rows_=60,lastDay=today(),lastHour=new Date().getHours(),rep=false;
 const TICK='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path d="M7.5 12.4l3 3 6-6.4"/></svg>';
 
 function toast(m,undo){clearTimeout(tt);const t=$('toast');t.firstChild.textContent=m;t.lastChild.hidden=!undo;t.lastChild.onclick=()=>{t.hidden=true;undo()};t.hidden=false;tt=setTimeout(()=>t.hidden=true,undo?8000:5000)}
@@ -21,7 +21,9 @@ const setOn=x=>iso(new Date(x.created)),stamp=d=>d===today()?Date.now():par(d).g
 const short=s=>fmt(s,s.slice(0,4)===today().slice(0,4)?{weekday:'short',day:'numeric',month:'short'}:{day:'numeric',month:'short',year:'numeric'});
 const left=s=>{const n=Math.round((par(s)-par(today()))/864e5);return n===0?'today':n===1?'tomorrow':n>0?'in '+n+' days':n===-1?'1 day late':-n+' days late'};
 const pair=(a,b,c,d)=>`<span class="dates"><span><small>${a}</small>${esc(b)}</span><span class="${d}"><small>${c[0]}</small>${esc(c[1])}</span></span>`;
-const dates=(x,m)=>m==='c'?pair('Set',short(setOn(x)),['Completed',short(x.doneOn)],'fine'):m==='x'?pair('Set',short(setOn(x)),['Deleted',short(iso(new Date(x.edited)))],'late'):`<span class="dates"><span><small>Set</small>${esc(short(setOn(x)))}</span><span class="${!x.due?'nil':x.due<today()?'late':x.due<=shift(today(),1)?'soon':'fine'}"><small>Deadline</small>${x.due?esc(short(x.due))+` <em>${left(x.due)}</em>`:'∞ Ongoing'}</span></span>`;
+// critical: a quarter or less is left of the time from the start of the set date to the end of the deadline day. A routine gets its own day only
+const critical=x=>{const end=par(shift(x.due,1)),from=routine(x.id)?par(x.due):par(setOn(x));return end-Date.now()<=(end-from)/4};
+const dates=(x,m)=>m==='c'?pair('Set',short(setOn(x)),['Completed',short(x.doneOn)],'fine'):m==='x'?pair('Set',short(setOn(x)),['Deleted',short(iso(new Date(x.edited)))],'late'):`<span class="dates"><span><small>Set</small>${esc(short(setOn(x)))}</span><span class="${!x.due?'nil':x.due<today()?'late':critical(x)?'soon':'fine'}"><small>Deadline</small>${x.due?esc(short(x.due))+` <em>${left(x.due)}</em>`:'∞ Ongoing'}</span></span>`;
 // a project's tasks are kept in its notes, one line each, starting with "- ", and "- [x 2027-01-31] " once ticked off
 const bare=s=>s.replace(/^\s*[-–•*]\s*(?=\D)/,'').trim(),line=t=>'- '+(t.d?`[x ${t.d}] `:'')+t.t,tasks=n=>String(n||'').split('\n').map(l=>{const s=l.replace(/^\s*[-–•*]\s*/,'').trim(),m=/^\[x (\d{4}-\d\d-\d\d)\]\s*(.+)$/.exec(s);return m?{t:m[2],d:m[1]}:{t:s,d:''}}).filter(x=>x.t),words=n=>tasks(n).map(t=>t.t).join(' ').toLowerCase();
 const CHECK='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path d="M7.5 12.4l3 3 6-6.4"/></svg>',box=(x,t,i,c)=>`<button class="tick ${c}" data-k="${esc(x.id)}|${i}" data-w="${esc(t.t)}" aria-label="${t.d?'Mark task as not done':'Mark task as done'}: ${esc(t.t)}">${CHECK}</button>`;
@@ -181,7 +183,7 @@ $('e-set').onchange=()=>$('e-date').min=$('e-set').value;$('ed').onclose=()=>edi
 $('fe').onsubmit=async e=>{e.preventDefault();const x=items.find(y=>y.id===editing),text=$('e-text').value.trim();if(!x){$('ed').close();return}if(!text){$('e-text').focus();return}
   const notes=edT.get();if(tooLong(notes))return;const d=$('e-date').value||null,o={text,notes:notes===tasks(x.notes).map(line).join('\n')?x.notes||'':notes,...(x.done?{doneOn:d}:{due:d})},s=$('e-set').value;if(ok(s)&&s!==setOn(x))o.created=stamp(s);if(Object.keys(o).every(k=>o[k]===(x[k]??null))||await put(x.id,o))$('ed').close()};
 $('e-del').onclick=async()=>{const x=items.find(y=>y.id===editing);if(x){$('ed').close();remove(x)}};
-setInterval(()=>{const t=today();if(t!==lastDay){lastDay=t;render()}},30000);
+setInterval(()=>{const t=today(),h=new Date().getHours();if(t!==lastDay||h!==lastHour){lastDay=t;lastHour=h;render()}},30000);
 
 // storage on this device
 const all=new Map(),req=r=>new Promise((a,b)=>{r.onsuccess=()=>a(r.result);r.onerror=()=>b(r.error)});
