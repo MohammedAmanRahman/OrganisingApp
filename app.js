@@ -22,14 +22,16 @@ const short=s=>fmt(s,s.slice(0,4)===today().slice(0,4)?{weekday:'short',day:'num
 const left=s=>{const n=Math.round((par(s)-par(today()))/864e5);return n===0?'today':n===1?'tomorrow':n>0?'in '+n+' days':n===-1?'1 day late':-n+' days late'};
 const pair=(a,b,c,d)=>`<span class="dates"><span><small>${a}</small>${esc(b)}</span><span class="${d}"><small>${c[0]}</small>${esc(c[1])}</span></span>`;
 const dates=(x,m)=>m==='c'?pair('Set',short(setOn(x)),['Completed',short(x.doneOn)],'fine'):m==='x'?pair('Set',short(setOn(x)),['Deleted',short(iso(new Date(x.edited)))],'late'):`<span class="dates"><span><small>Set</small>${esc(short(setOn(x)))}</span><span class="${!x.due?'nil':x.due<today()?'late':x.due<=shift(today(),1)?'soon':'fine'}"><small>Deadline</small>${x.due?esc(short(x.due))+` <em>${left(x.due)}</em>`:'∞ Ongoing'}</span></span>`;
-// a project's tasks are kept in its notes, one line each, starting with "- "
-const bare=s=>s.replace(/^\s*[-–•*]\s*(?=\D)/,'').trim(),tasks=n=>String(n||'').split('\n').map(l=>l.replace(/^\s*[-–•*]\s*/,'').trim()).filter(Boolean);
-const bullets=n=>{const t=tasks(n);return t.length?`<div class="tk" role="list">${t.map(x=>`<div role="listitem">${esc(x)}</div>`).join('')}</div>`:''};
+// a project's tasks are kept in its notes, one line each, starting with "- ", and "- [x 2027-01-31] " once ticked off
+const bare=s=>s.replace(/^\s*[-–•*]\s*(?=\D)/,'').trim(),line=t=>'- '+(t.d?`[x ${t.d}] `:'')+t.t,tasks=n=>String(n||'').split('\n').map(l=>{const s=l.replace(/^\s*[-–•*]\s*/,'').trim(),m=/^\[x (\d{4}-\d\d-\d\d)\]\s*(.+)$/.exec(s);return m?{t:m[2],d:m[1]}:{t:s,d:''}}).filter(x=>x.t),words=n=>tasks(n).map(t=>t.t).join(' ').toLowerCase();
+const CHECK='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path d="M7.5 12.4l3 3 6-6.4"/></svg>',box=(x,t,i,c)=>`<button class="tick ${c}" data-k="${esc(x.id)}|${i}" data-w="${esc(t.t)}" aria-label="${t.d?'Mark task as not done':'Mark task as done'}: ${esc(t.t)}">${CHECK}</button>`;
+const bullets=(x,still)=>{const l=tasks(x.notes);return l.length?`<div class="tk${still?' still':''}" role="list">${l.map((t,i)=>`<div role="listitem" class="${t.d?'done':''}">${still?'':box(x,t,i,'tt')}<span>${esc(t.t)}</span></div>`).join('')}</div>`:''};
+const tally=x=>{const l=tasks(x.notes),n=l.filter(t=>t.d).length;return l.length?`<small class="tally">${n} of ${l.length} task${l.length===1?'':'s'} done</small>`:''};
 function editor(box){
   const fit=t=>{if(!CSS.supports('field-sizing','content')&&t.offsetParent){t.style.height='auto';t.style.height=t.scrollHeight+2+'px'}},all=()=>[...box.querySelectorAll('textarea')];
-  const add=(v='',after)=>{const d=document.createElement('div');d.className='tr';d.innerHTML='<i aria-hidden="true"></i><textarea rows="1" aria-label="Task" placeholder="Describe a task"></textarea><button type="button" aria-label="Remove this task">×</button>';
+  const add=(v='',after,day='')=>{const d=document.createElement('div');d.className=day?'tr done':'tr';d.dataset.tickd=day;d.innerHTML='<i aria-hidden="true"></i><textarea rows="1" aria-label="Task" placeholder="Describe a task"></textarea><button type="button" aria-label="Remove this task">×</button>';
     const t=d.querySelector('textarea');t.value=v;after?after.after(d):box.insertBefore(d,box.lastChild);fit(t);return t};
-  const drop=d=>{const l=all(),i=l.indexOf(d.querySelector('textarea'));if(l.length===1){l[0].value='';fit(l[0]);l[0].focus();return}d.remove();const t=all()[Math.max(0,i-1)];t.focus();t.setSelectionRange(t.value.length,t.value.length)};
+  const drop=d=>{const l=all(),i=l.indexOf(d.querySelector('textarea'));if(l.length===1){l[0].value='';d.dataset.tickd='';d.className='tr';fit(l[0]);l[0].focus();return}d.remove();const t=all()[Math.max(0,i-1)];t.focus();t.setSelectionRange(t.value.length,t.value.length)};
   box.innerHTML='<button type="button" class="link">+ Add another task</button>';
   box.lastChild.onclick=()=>{const l=all();(l.find(t=>!t.value.trim())||add()).focus()};
   box.addEventListener('click',e=>{const d=e.target.closest('.tr');if(d&&e.target.closest('button'))drop(d)});
@@ -37,19 +39,19 @@ function editor(box){
   // Enter starts the next task, and a pasted list becomes one task for each line
   box.addEventListener('input',e=>{const t=e.target;if(t.value.includes('\n')){const enter=e.inputType==='insertLineBreak'||e.inputType==='insertParagraph',[a,...r]=t.value.split(/\r?\n/),l=enter?[a,...r]:[a,...r].map(bare).filter(Boolean);
       if(enter&&!t.value.trim()){t.value='';fit(t);return}t.value=l.shift()||'';let d=t.closest('.tr'),n=t;for(const v of l){n=add(v,d);d=n.closest('.tr')}n.focus();const c=enter?0:n.value.length;n.setSelectionRange(c,c)}fit(t)});
-  return{set(n){box.querySelectorAll('.tr').forEach(d=>d.remove());const t=tasks(n);(t.length?t:['']).forEach(v=>add(v))},fit:()=>all().forEach(fit),get:()=>all().map(t=>bare(t.value)).filter(Boolean).map(v=>'- '+v).join('\n'),next(){const l=all();(l.find(t=>!t.value.trim())||add()).focus()}}}
+  return{set(n){box.querySelectorAll('.tr').forEach(d=>d.remove());const t=tasks(n);(t.length?t:[{t:'',d:''}]).forEach(v=>add(v.t,null,v.d))},fit:()=>all().forEach(fit),get:()=>all().map(t=>({t:bare(t.value),d:t.closest('.tr').dataset.tickd})).filter(t=>t.t).map(line).join('\n'),next(){const l=all();(l.find(t=>!t.value.trim())||add()).focus()}}}
 const tooLong=n=>n.length>20000&&!toast('That is too much text for one project. Split it into two');
 const addT=editor($('info')),edT=editor($('e-tasks'));addT.set('');
 const opened_=new Set();let query='';
-const isOpen=x=>opened_.has(x.id)||!!(query&&x.done&&x.notes.toLowerCase().includes(query));
+const isOpen=x=>opened_.has(x.id)||!!(query&&x.done&&words(x.notes).includes(query));
 const ACTS={t:[['ask','done','yes','Completed'],['act','dead','','Update deadline'],['ask','remove','no','Remove']],c:[['act','back','','Move back to To do'],['ask','remove','no','Remove']],x:[['act','restore','','Restore'],['ask','purge','no','Delete permanently']]};
-const row=(x,m)=>{m='cx'.includes(m)?m:x.done?'':'t';return`<li class="${x.done&&m!=='x'?'done':''}">${m==='x'?'<span class="gap"></span>':`<button class="tick" data-t="${esc(x.id)}" aria-label="${x.done?'Move back to To do':'Mark as done'}: ${esc(x.text)}">${TICK}</button>`}<button class="it" data-${m==='x'?'x':'e'}="${esc(x.id)}"><span class="ti">${esc(x.text)}</span>${m?dates(x,m):''}</button>${x.notes||m?`<button class="more" data-x="${esc(x.id)}" aria-expanded="${isOpen(x)}" aria-label="${m?'Tasks and options for':'Tasks in'} ${esc(x.text)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button>${isOpen(x)?`<div class="desc">${bullets(x.notes)}${m==='t'?`<button class="link plus" data-act="more" data-id="${esc(x.id)}">+ Add a task</button>`:''}${m==='c'&&x.due?`<p class="was">Deadline was ${esc(long(x.due))}</p>`:''}${m?`<div class="acts">${ACTS[m].map(([k,v,c,l])=>`<button class="${c}" data-${k}="${v}" data-id="${esc(x.id)}">${l}</button>`).join('')}</div>`:''}</div>`:''}`:''}</li>`};
+const row=(x,m)=>{m='cx'.includes(m)?m:x.done?'':'t';return`<li class="${x.done&&m!=='x'?'done':''}">${m==='x'?'<span class="gap"></span>':`<button class="tick" data-t="${esc(x.id)}" aria-label="${x.done?'Move back to To do':'Mark as done'}: ${esc(x.text)}">${TICK}</button>`}<button class="it" data-${m==='x'?'x':'e'}="${esc(x.id)}"><span class="ti">${esc(x.text)}</span>${m?dates(x,m):''}${m==='t'?tally(x):''}</button>${x.notes||m?`<button class="more" data-x="${esc(x.id)}" aria-expanded="${isOpen(x)}" aria-label="${m?'Tasks and options for':'Tasks in'} ${esc(x.text)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button>${isOpen(x)?`<div class="desc">${bullets(x,m==='x')}${m==='t'?`<button class="link plus" data-act="more" data-id="${esc(x.id)}">+ Add a task</button>`:''}${m==='c'&&x.due?`<p class="was">Deadline was ${esc(long(x.due))}</p>`:''}${m?`<div class="acts">${ACTS[m].map(([k,v,c,l])=>`<button class="${c}" data-${k}="${v}" data-id="${esc(x.id)}">${l}</button>`).join('')}</div>`:''}</div>`:''}`:''}</li>`};
 function other(){const T=today(),c=tab==='completed',bin=[...all.values()].filter(x=>x.deleted&&x.text),on=c?x=>x.doneOn:x=>iso(new Date(x.edited));
   const r=(c?items.filter(x=>x.done&&ok(x.doneOn)):bin).sort((a,b)=>on(a)<on(b)?1:on(a)>on(b)?-1:c?(b.doneAt||b.created)-(a.doneAt||a.created):b.edited-a.edited),G=[['Today',d=>d>=T],['Yesterday',d=>d===shift(T,-1)],['Last 7 days',d=>d<shift(T,-1)&&d>shift(T,-7)],['Earlier',d=>d<=shift(T,-7)]];
   if(!r.length)return`<p class="none">${c?'Nothing completed yet. Projects you tick off will be listed here.':'Nothing deleted. Projects you remove wait here until you restore them or delete them permanently.'}</p>`;
   return G.map(([n,f])=>{const g=r.slice(0,cap).filter(x=>f(on(x)));return g.length?`<div class="gh"><h3>${n}</h3></div>${list(g.map(x=>row(x,c?'c':'x')))}`:''}).join('')+(r.length>cap?'<button id="morel" class="soft wide">Show more</button>':'')}
 const list=a=>`<ul>${a.join('')}</ul>`;
-function html(el,h){if(el._h===h)return;const a=document.activeElement,k=el.contains(a)&&['t','e','x','day'].find(k=>a.dataset[k]),v=k&&a.dataset[k];el.innerHTML=el._h=h;if(k)[...el.querySelectorAll('[data-'+k+']')].find(b=>b.dataset[k]===v)?.focus()}
+function html(el,h){if(el._h===h)return;const a=document.activeElement,k=el.contains(a)&&['t','e','x','day','k'].find(k=>a.dataset[k]),v=k&&a.dataset[k];el.innerHTML=el._h=h;if(k)[...el.querySelectorAll('[data-'+k+']')].find(b=>b.dataset[k]===v)?.focus()}
 const block=(d,body)=>`<div class="day"><div class="num" aria-hidden="true"><b>${par(d).getDate()}</b>${fmt(d,{weekday:'short'})}</div><div><h3>${near(d)||long(d)}</h3>${body}</div></div>`;
 
 function render(){
@@ -67,19 +69,19 @@ function render(){
     +G.map(([n,f])=>{const r=open.filter(f);return r.length?`<div class="gh"><h3>${n}</h3></div>${list(r.map(x=>row(x)))}`:''}).join('')
     +(open.length?'':'<p class="none">Nothing planned. Add something above and it will wait here until you tick it off.</p>'));
   // look back
-  const q=query=$('q').value.trim().toLowerCase(),n={},p={};done.forEach(x=>n[x.doneOn]=(n[x.doneOn]||0)+1);open.forEach(x=>{if(x.due)p[x.due]=(p[x.due]||0)+1});
+  const q=query=$('q').value.trim().toLowerCase(),n={},p={};done.forEach(x=>n[x.doneOn]=(n[x.doneOn]||0)+1);const ticked=items.flatMap(x=>tasks(x.notes).map((t,i)=>({...t,i,x})).filter(t=>t.d));ticked.forEach(t=>n[t.d]=(n[t.d]||0)+1);open.forEach(x=>{if(x.due)p[x.due]=(p[x.due]||0)+1});
   const m=month||(sel||T).slice(0,7),f=par(m+'-01'),len=new Date(f.getFullYear(),f.getMonth()+1,0).getDate();
   $('mn').textContent=f.toLocaleDateString('en-GB',{month:'long',year:'numeric'});
   html($('grid'),['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>`<span>${d}</span>`).join('')+Array.from({length:len},(_,i)=>{const d=m+'-'+String(i+1).padStart(2,'0');return`<button data-day="${d}" ${i?'':`style="grid-column:${(f.getDay()+6)%7+1}"`} class="${d===T?'tod ':''}${d===sel?'sel':''}" aria-label="${long(d)}, ${n[d]||0} done, ${p[d]||0} to do" aria-pressed="${d===sel}">${i+1}<i>${n[d]?'<u class="g"></u>':''}${p[d]?'<u class="b"></u>':''}</i></button>`}).join(''));
   const day=sel||T,future=day>T;$('did').placeholder=future?'Plan something for '+fmt(day,{day:'numeric',month:'long'}):sel&&sel!==T?'Add something you did on '+fmt(day,{day:'numeric',month:'long'}):'What have you done today?';$('did').setAttribute('aria-label',$('did').placeholder);
   $('cal').hidden=$('fd').hidden=!!q;
   if(!live)return;
-  const sort=(a,b)=>(a.doneAt||a.created)-(b.doneAt||b.created),of=(d,a)=>list(a.filter(x=>x.doneOn===d).sort(sort).map(x=>row(x)));
+  const sort=(a,b)=>(a.doneAt||a.created)-(b.doneAt||b.created),of=(d,a,k)=>list([...a.filter(x=>x.doneOn===d).sort(sort).map(x=>row(x)),...k.filter(t=>t.d===d).map(t=>`<li class="done">${box(t.x,t,t.i,'')}<button class="it" data-e="${esc(t.x.id)}"><span class="ti">${esc(t.t)}</span><small>${esc(t.x.text)}</small></button></li>`)]);
   let h;
-  if(sel&&!q){const pl=open.filter(x=>x.due===sel),dn=done.filter(x=>x.doneOn===sel);
-    h=`<button id="alld" class="link">Show all days</button>`+block(sel,(dn.length?of(sel,dn):'')+(pl.length?`<h4>To do</h4>${list(pl.map(x=>row(x)))}`:'')+(pl.length||dn.length?'':`<p class="none">${future?'Nothing planned':'Nothing logged'} for this day.</p>`))}
-  else{const r=q?done.filter(x=>(x.text+' '+(x.notes||'')).toLowerCase().includes(q)):done,ds=[...new Set(r.map(x=>x.doneOn))].sort().reverse();
-    h=ds.slice(0,shown).map(d=>block(d,of(d,r))).join('')+(ds.length>shown?'<button id="more" class="soft wide">Show earlier days</button>':'')||`<p class="none">${q?'Nothing you have done matches that search.':'Your days will build up here as you tick things off or log them.'}</p>`}
+  if(sel&&!q){const pl=open.filter(x=>x.due===sel),dn=done.filter(x=>x.doneOn===sel),dk=ticked.filter(t=>t.d===sel),any=dn.length+dk.length;
+    h=`<button id="alld" class="link">Show all days</button>`+block(sel,(any?of(sel,dn,dk):'')+(pl.length?`<h4>To do</h4>${list(pl.map(x=>row(x)))}`:'')+(pl.length||any?'':`<p class="none">${future?'Nothing planned':'Nothing logged'} for this day.</p>`))}
+  else{const r=q?done.filter(x=>(x.text.toLowerCase()+' '+words(x.notes)).includes(q)):done,rk=q?ticked.filter(t=>(t.t+' '+t.x.text).toLowerCase().includes(q)):ticked,ds=[...new Set([...r.map(x=>x.doneOn),...rk.map(t=>t.d)])].sort().reverse();
+    h=ds.slice(0,shown).map(d=>block(d,of(d,r,rk))).join('')+(ds.length>shown?'<button id="more" class="soft wide">Show earlier days</button>':'')||`<p class="none">${q?'Nothing you have done matches that search.':'Your days will build up here as you tick things off or log them.'}</p>`}
   html($('dl'),h);
 }
 const show2=v=>{view=v;scrollTo(0,0);render()};
@@ -104,6 +106,7 @@ document.querySelector('main').addEventListener('click',async e=>{
   const c=e.target.closest('[data-day]'),t=e.target.closest('[data-t]'),b=e.target.closest('[data-e]'),w=e.target.closest('[data-x]'),id=e.target.id;
   const a=e.target.closest('[data-ask]'),h=e.target.closest('[data-act]');if(a)ask2(a.dataset.ask,a.dataset.id);
   if(h?.dataset.act==='dead')redate(h.dataset.id);else if(h?.dataset.act==='more'){edit(h.dataset.id);edT.next()}else if(h){const x=all.get(h.dataset.id),k=h.dataset.act;if(x){const was=k==='back'?{done:x.done,doneOn:x.doneOn,doneAt:x.doneAt}:{deleted:true};if(await put(x.id,k==='back'?{done:false,doneOn:null,doneAt:null}:{deleted:false})){opened_.delete(x.id);render();toast(k==='back'?'Moved back to To do':'Restored to '+(x.done?'Completed':'To do'),()=>put(x.id,was))}}}
+  const k=e.target.closest('[data-k]');if(k){const[i,j]=k.dataset.k.split('|'),w=k.dataset.w,was=await mark(i,+j,w);if(was!==null)toast(was?'Task is not done':'Task done',()=>mark(i,+j,w,was))}
   if(id==='morel'){cap+=200;render()}
   if(w){const k=w.dataset.x;opened_.has(k)?opened_.delete(k):opened_.add(k);render()}
   if(c){sel=sel===c.dataset.day?null:c.dataset.day;month=c.dataset.day.slice(0,7);render()}
@@ -115,6 +118,7 @@ document.querySelector('main').addEventListener('click',async e=>{
   if(b)edit(b.dataset.e);
 });
 // completing and removing
+async function mark(id,i,w,day){const x=all.get(id);if(!x||x.deleted)return null;const l=tasks(x.notes),t=l[i]?.t===w?l[i]:l.find(t=>t.t===w);if(!t)return null;const was=t.d;t.d=day??(was?'':today());return await put(id,{notes:l.map(line).join('\n')})?was:null}
 async function finish(x){const was={done:x.done,doneOn:x.doneOn,doneAt:x.doneAt};if(await put(x.id,{done:true,doneOn:today(),doneAt:Date.now()})){opened_.delete(x.id);render();toast('Completed',()=>put(x.id,was))}}
 async function purge(x){if(await put(x.id,{deleted:true,text:'',notes:'',due:null,done:false,doneOn:null,doneAt:null,created:0})){opened_.delete(x.id);toast('Permanently deleted')}}
 async function remove(x){if(await put(x.id,{deleted:true})){opened_.delete(x.id);render()}else return;toast('Moved to Deleted',()=>put(x.id,{deleted:false}))}
@@ -136,7 +140,7 @@ $('fr').onsubmit=async e=>{e.preventDefault();const{id,due}=rd,x=all.get(id);if(
 function edit(id){const x=items.find(y=>y.id===id);if(!x)return;editing=id;$('e-dl').textContent=x.done?'Done on':'Deadline';$('e-tl').textContent=x.done?'Title':'Project';$('e-set').value=setOn(x);$('e-set').max=x.done?today():'';$('e-date').required=!!x.done;$('e-date').max=x.done?today():'';$('e-text').value=x.text;$('e-date').value=(x.done?x.doneOn:x.due)||'';edT.set(x.notes);$('e-clr').hidden=!!x.done;$('e-date').min=$('e-set').value;$('ed').showModal();edT.fit()}
 $('e-set').onchange=()=>$('e-date').min=$('e-set').value;$('ed').onclose=()=>editing=null;$('e-x').onclick=()=>$('ed').close();$('e-clr').onclick=()=>$('e-date').value='';
 $('fe').onsubmit=async e=>{e.preventDefault();const x=items.find(y=>y.id===editing),text=$('e-text').value.trim();if(!x){$('ed').close();return}if(!text){$('e-text').focus();return}
-  const notes=edT.get();if(tooLong(notes))return;const d=$('e-date').value||null,o={text,notes:notes===tasks(x.notes).map(v=>'- '+v).join('\n')?x.notes||'':notes,...(x.done?{doneOn:d}:{due:d})},s=$('e-set').value;if(ok(s)&&s!==setOn(x))o.created=stamp(s);if(Object.keys(o).every(k=>o[k]===(x[k]??null))||await put(x.id,o))$('ed').close()};
+  const notes=edT.get();if(tooLong(notes))return;const d=$('e-date').value||null,o={text,notes:notes===tasks(x.notes).map(line).join('\n')?x.notes||'':notes,...(x.done?{doneOn:d}:{due:d})},s=$('e-set').value;if(ok(s)&&s!==setOn(x))o.created=stamp(s);if(Object.keys(o).every(k=>o[k]===(x[k]??null))||await put(x.id,o))$('ed').close()};
 $('e-del').onclick=async()=>{const x=items.find(y=>y.id===editing);if(x){$('ed').close();remove(x)}};
 setInterval(()=>{const t=today();if(t!==lastDay){lastDay=t;render()}},30000);
 
