@@ -68,3 +68,5 @@ summary{list-style:none;justify-content:space-between}summary::-webkit-details-m
 .tk small{display:block;font-size:14px;line-height:1.35;color:var(--dim)}.tk em{font-style:normal}.tk .done small{text-decoration:none}.tk .fine,.it .tally.fine{color:var(--green)}.tk .soon,.it .tally.soon{color:var(--yellow)}.tk .late,.it .tally.late{color:var(--red)}.it .tally+.tally{margin-top:0}
 
 .tk .cal{flex:none;width:44px;min-height:42px;padding:0;display:grid;place-items:center;margin-right:-10px}
+
+.acts .tog[aria-pressed=true]{background:var(--blue);color:var(--on)}.acts.two{display:grid;grid-template-columns:1fr 1fr;max-width:380px}.acts.two button{padding:0 8px}.acts.two .no{grid-column:1/-1}
