@@ -58,10 +58,14 @@ const pinBox=x=>`<button class="tog" aria-label="Show on Lock Screen" aria-press
 const RT='rt-',routine=i=>all.get(RT+i)?.notes==='1',rtRec=(i,on)=>({id:RT+i,deleted:true,text:'',notes:on?'1':'',created:0}),logId=(i,d)=>i.slice(0,54)+'-r'+d.replace(/-/g,'');
 const fresh=(n,day)=>tasks(n).map(t=>line({...t,d:'',due:t.due&&(day||t.due)})).join('\n'),same_=(a,b)=>words(a)===words(b),base=x=>{const b=all.get(/^(.+)-r\d{8}$/.exec(x.id)?.[1]);return b&&!b.deleted&&!b.done&&routine(b.id)?b:null};
 const rtBox=x=>`<button class="tog" aria-pressed="${routine(x.id)}" data-rt="${esc(x.id)}">Daily routine</button>`;
+// the order of the list is yours: the ids sit in one hidden record, and a new project goes to the end
+const ORD='order',arrange=l=>{let o;try{o=JSON.parse(all.get(ORD)?.notes||'[]')}catch{}const at=new Map((Array.isArray(o)?o:[]).map((id,i)=>[id,i])),n=x=>at.get(x.id)??1e9;return l.sort((a,b)=>n(a)-n(b)||a.created-b.created||(a.id<b.id?-1:1))};
+const setOrder=ids=>inTurn(()=>{const rest=arrange(items.filter(x=>!x.done)).map(x=>x.id),has=new Set(rest),l=ids.filter(i=>has.has(i)),s=new Set(l);return put(ORD,{deleted:true,text:'',notes:JSON.stringify([...l,...rest.filter(i=>!s.has(i))].slice(0,450)),created:0})});
+let moving=false,drag=null;
 const opened_=new Set();let query='';
 const isOpen=x=>opened_.has(x.id)||!!(query&&x.done&&words(x.notes).includes(query));
 const ACTS={t:[['ask','done','yes','Completed'],['act','dead','','Update deadline'],['ask','remove','no','Remove']],c:[['act','back','','Move back to To do'],['ask','remove','no','Remove']],x:[['act','restore','','Restore'],['ask','purge','no','Delete permanently']]};
-const row=(x,m)=>{m='cx'.includes(m)?m:x.done?'':'t';return`<li class="${x.done&&m!=='x'?'done':''}">${m==='x'||m==='t'?'<span class="gap"></span>':`<button class="tick" data-t="${esc(x.id)}" aria-label="Move back to To do: ${esc(x.text)}">${TICK}</button>`}<button class="it" data-${m==='x'?'x':'e'}="${esc(x.id)}"><span class="ti">${esc(x.text)}</span>${m?dates(x,m):''}${m==='t'?tally(x):''}</button>${x.notes||m?`<button class="more" data-x="${esc(x.id)}" aria-expanded="${isOpen(x)}" aria-label="${m?'Tasks and options for':'Tasks in'} ${esc(x.text)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button>${isOpen(x)?`<div class="desc">${bullets(x,m==='x')}${m==='t'?`<button class="link plus" data-act="more" data-id="${esc(x.id)}">+ Add a task</button>`:''}${m==='c'&&x.due?`<p class="was">Deadline was ${esc(long(x.due))}${timeOf(x)?', '+timeOf(x):''}</p>`:''}${m?`<div class="acts${m==="t"?" two":""}">${ACTS[m].map(([k,v,c,l])=>`${m==='t'&&v==='remove'?rtBox(x)+pinBox(x):''}<button class="${c}" data-${k}="${v}" data-id="${esc(x.id)}">${l}</button>`).join('')}</div>`:''}</div>`:''}`:''}</li>`};
+const row=(x,m)=>{m='cx'.includes(m)?m:x.done?'':'t';return`<li class="${x.done&&m!=='x'?'done':''}">${m==='x'||m==='t'?`<span class="gap${m==='t'&&pins().includes(x.id)?' pn':''}"></span>`:`<button class="tick" data-t="${esc(x.id)}" aria-label="Move back to To do: ${esc(x.text)}">${TICK}</button>`}<button class="it" data-${m==='x'?'x':'e'}="${esc(x.id)}"><span class="ti">${esc(x.text)}</span>${m?dates(x,m):''}${m==='t'?tally(x):''}</button>${x.notes||m?`<button class="more" data-x="${esc(x.id)}" aria-expanded="${isOpen(x)}" aria-label="${m?'Tasks and options for':'Tasks in'} ${esc(x.text)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button>${isOpen(x)?`<div class="desc">${bullets(x,m==='x')}${m==='t'?`<button class="link plus" data-act="more" data-id="${esc(x.id)}">+ Add a task</button>`:''}${m==='c'&&x.due?`<p class="was">Deadline was ${esc(long(x.due))}${timeOf(x)?', '+timeOf(x):''}</p>`:''}${m?`<div class="acts${m==="t"?" two":""}">${ACTS[m].map(([k,v,c,l])=>`${m==='t'&&v==='remove'?rtBox(x)+pinBox(x):''}<button class="${c}" data-${k}="${v}" data-id="${esc(x.id)}">${l}</button>`).join('')}</div>`:''}</div>`:''}`:''}</li>`};
 // projects still to do with tasks ticked off: one entry for each day, holding only that day's ticked tasks
 const partly=()=>items.filter(x=>!x.done).flatMap(x=>{const by={};tasks(x.notes).forEach((t,i)=>{if(t.d)(by[t.d]??=[]).push([t,i])});return Object.entries(by).map(([doneOn,l])=>({x,l,doneOn,created:x.created,doneAt:0}))});
 const part=({x,l})=>`<li><span class="gap"></span><button class="it" data-e="${esc(x.id)}"><span class="ti">${esc(x.text)}</span>${dates(x,'')}</button><div class="desc"><div class="tk" role="list">${l.map(([t,i])=>`<div role="listitem" class="done">${box(x,t,i,'tt')}<span>${esc(t.t)}</span></div>`).join('')}</div></div></li>`;
@@ -70,7 +74,7 @@ function other(){const T=today(),c=tab==='completed',bin=[...all.values()].filte
   if(!r.length)return`<p class="none">${c?'Nothing completed yet. Projects and tasks you complete will be listed here.':'Nothing deleted. Projects you remove wait here until you restore them or delete them permanently.'}</p>`;
   return G.map(([n,f])=>{const g=r.slice(0,cap).filter(x=>f(on(x)));return g.length?`<div class="gh"><h3>${n}</h3></div>${list(g.map(x=>x.l?part(x):row(x,c?'c':'x')))}`:''}).join('')+(r.length>cap?'<button id="morel" class="soft wide">Show more</button>':'')}
 const list=a=>`<ul>${a.join('')}</ul>`;
-function html(el,h){if(el._h===h)return;const a=document.activeElement,k=el.contains(a)&&['t','e','x','day','k','pin','rt','dl'].find(k=>a.dataset[k]),v=k&&a.dataset[k];el.innerHTML=el._h=h;if(k)[...el.querySelectorAll('[data-'+k+']')].find(b=>b.dataset[k]===v)?.focus()}
+function html(el,h){if(el._h===h)return;const a=document.activeElement,k=el.contains(a)&&['t','e','x','day','k','pin','rt','dl','h'].find(k=>a.dataset[k]),v=k&&a.dataset[k];el.innerHTML=el._h=h;if(k)[...el.querySelectorAll('[data-'+k+']')].find(b=>b.dataset[k]===v)?.focus()}
 const block=(d,body)=>`<div class="day"><div class="num" aria-hidden="true"><b>${par(d).getDate()}</b>${fmt(d,{weekday:'short'})}</div><div><h3>${near(d)||long(d)}</h3>${body}</div></div>`;
 
 // every project and logged entry once, newest first, on the day it was set (or on the earlier day it was logged for)
@@ -88,12 +92,12 @@ function render(){
   // plan ahead
   document.querySelectorAll('[data-d]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.d===pick));
   $('pk').classList.toggle('on',ok(pick));$('pt').textContent=ok(pick)?short(pick):'Pick a day';if(!ok(pick))$('due').value='';$('sn').setAttribute('aria-pressed',!setd);$('rt').setAttribute('aria-pressed',rep);$('at-x').hidden=!$('at').value;$('sk').classList.toggle('on',!!setd);$('st').textContent=setd?short(setd):'Pick a day';$('set').value=setd||'';
-  open.sort((a,b)=>(a.due||'9')<(b.due||'9')?-1:(a.due||'9')>(b.due||'9')?1:(timeOf(a)||'99').localeCompare(timeOf(b)||'99')||a.created-b.created);
-  const late=open.filter(overdue),tm=shift(T,1),wk=shift(T,7),G=[['Due today',x=>x.due===T],['Due tomorrow',x=>x.due===tm],['Next 7 days',x=>x.due>tm&&x.due<wk],['Later',x=>x.due>=wk],['Ongoing',x=>!x.due]];
-  $('fa').hidden=tab!=='todo';const N={todo:open.length,completed:done.length+partly().length,deleted:[...all.values()].filter(x=>x.deleted&&x.text).length};document.querySelectorAll('[data-tab]').forEach(b=>{const k=b.dataset.tab,s=k===tab;b.setAttribute('aria-selected',s);b.tabIndex=s?0:-1;b.lastChild.textContent=live?N[k]:''});
-  if(live)html($('tl'),tab!=='todo'?other():(late.length?`<div class="gh"><h3 class="late">Overdue</h3>${late.every(x=>routine(x.id))?'':'<button id="mv" class="link">Move to today</button>'}</div>${list(late.map(x=>row(x)))}`:'')
-    +G.map(([n,f])=>{const r=open.filter(x=>!overdue(x)&&f(x));return r.length?`<div class="gh"><h3>${n}</h3></div>${list(r.map(x=>row(x)))}`:''}).join('')
-    +(open.length?'':'<p class="none">Nothing planned. Add something above and it will wait here until you complete it.</p>'));
+  arrange(open);
+  const late=open.filter(overdue);
+  $('fa').hidden=tab!=='todo'||moving;const N={todo:open.length,completed:done.length+partly().length,deleted:[...all.values()].filter(x=>x.deleted&&x.text).length};document.querySelectorAll('[data-tab]').forEach(b=>{const k=b.dataset.tab,s=k===tab;b.setAttribute('aria-selected',s);b.tabIndex=s?0:-1;b.lastChild.textContent=live?N[k]:''});
+  if(live&&!drag)html($('tl'),tab!=='todo'?other():!open.length?'<p class="none">Nothing planned. Add something above and it will wait here until you complete it.</p>':
+    `<div class="gh">${late.length?`<h3 class="late">${late.length} overdue</h3>`:'<h3></h3>'}${moving||late.every(x=>routine(x.id))?'':'<button id="mv" class="link">Move to today</button>'}${moving||open.length>1?`<button id="ro" class="link">${moving?'Done':'Reorder'}</button>`:''}</div>`
+    +(moving?`<ul class="mo_">${open.map(x=>`<li data-o="${esc(x.id)}"><span class="ti">${esc(x.text)}</span><button class="hd" data-h="${esc(x.id)}" aria-label="Move ${esc(x.text)}: drag, or use the up and down keys"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14"/></svg></button></li>`).join('')}</ul>`:list(open.map(x=>row(x)))));
   if(live)html($('tm'),timeline());
   // look back
   const q=query=$('q').value.trim().toLowerCase(),n={},p={};done.forEach(x=>n[x.doneOn]=(n[x.doneOn]||0)+1);const ticked=items.flatMap(x=>tasks(x.notes).map((t,i)=>({...t,i,x})).filter(t=>t.d));ticked.forEach(t=>n[t.d]=(n[t.d]||0)+1);const planned=open.flatMap(x=>tasks(x.notes).map((t,i)=>({...t,i,x})).filter(t=>!t.d&&t.due));open.forEach(x=>{if(x.due)p[x.due]=(p[x.due]||0)+1});planned.forEach(t=>p[t.due]=(p[t.due]||0)+1);
@@ -111,9 +115,9 @@ function render(){
     h=ds.slice(0,shown).map(d=>block(d,of(d,r,rk))).join('')+(ds.length>shown?'<button id="more" class="soft wide">Show earlier days</button>':'')||`<p class="none">${q?'Nothing you have done matches that search.':'Your days will build up here as you tick things off or log them.'}</p>`}
   html($('dl'),h);
 }
-const show2=v=>{view=v;scrollTo(0,0);render()};
+const show2=v=>{view=v;moving=false;scrollTo(0,0);render()};
 $('t-todo').onclick=()=>show2('todo');$('t-done').onclick=()=>show2('done');$('t-time').onclick=()=>show2('time');
-const go=t=>{tab=t;cap=100;render()};
+const go=t=>{tab=t;moving=false;cap=100;render()};
 document.querySelectorAll('[data-tab]').forEach((b,i,l)=>{b.onclick=()=>go(b.dataset.tab);b.onkeydown=e=>{const d=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(d){e.preventDefault();const n=l[(i+d+3)%3];go(n.dataset.tab);n.focus()}}});
 // adding: the form opens with the box. It closes after Cancel, or after a tap outside while it is still empty, and never just because
 // the keyboard or a date picker closed: on an iPhone those take the focus away
@@ -147,10 +151,20 @@ document.querySelector('main').addEventListener('click',async e=>{
   if(id==='alld'){sel=month=null;render()}
   if(id==='morer'){rows_+=60;render()}
   if(id==='more'){shown+=60;render()}
+  if(id==='ro'){moving=!moving;render()}
   if(id==='mv'){const o=items.filter(x=>!x.done&&overdue(x)&&!routine(x.id)).map(x=>[x.id,x.due,timeOf(x)]);await saveAll(o.flatMap(([id,,t])=>[{id,due:today()},...(t&&gone(today(),t)?[tmRec(id,'')]:[])]));toast('Moved to today',()=>saveAll(o.flatMap(([id,due,t])=>[{id,due},...(t?[tmRec(id,t)]:[])])))}
   if(t){const x=items.find(y=>y.id===t.dataset.t);if(x?.done)await reopen(x)}
   if(b)edit(b.dataset.e);
 });
+// moving projects: the one you hold follows the finger, and its neighbours step aside
+const follow=()=>{const{li,y}=drag,t=y+scrollY;li.style.transform=`translateY(${t-drag.from}px)`;const mid=e=>{const r=e.getBoundingClientRect();return r.top+r.height/2},p=li.previousElementSibling,n=li.nextElementSibling;
+  if(p&&mid(li)<mid(p)){const h=p.offsetHeight;li.after(p);drag.from-=h}else if(n&&mid(li)>mid(n)){const h=n.offsetHeight;li.before(n);drag.from+=h}else return;follow()};
+const glide=()=>{if(!drag)return;const v=drag.y<120?-8:drag.y>innerHeight-130?8:0;if(v&&drag.moved){scrollBy(0,v);follow()}requestAnimationFrame(glide)};
+$('tl').addEventListener('pointerdown',e=>{const h=e.target.closest('.hd');if(!h||e.button||drag)return;e.preventDefault();h.focus({preventScroll:true});const li=h.closest('li');drag={li,y:e.clientY,from:e.clientY+scrollY,pid:e.pointerId};li.classList.add('up');glide()});
+addEventListener('pointermove',e=>{if(drag?.pid===e.pointerId){drag.y=e.clientY;drag.moved=true;follow()}});
+for(const n of['pointerup','pointercancel'])addEventListener(n,async e=>{if(drag?.pid!==e.pointerId)return;const{li,moved}=drag,ids=[...li.parentElement.children].map(x=>x.dataset.o);li.classList.remove('up');li.style.transform='';$('tl')._h='';drag=null;if(moved)await setOrder(ids);render()});
+$('tl').addEventListener('touchmove',e=>{if(drag)e.preventDefault()},{passive:false});
+$('tl').addEventListener('keydown',e=>{const h=e.target.closest('.hd'),d=e.key==='ArrowUp'?-1:e.key==='ArrowDown'?1:0;if(!h||!d)return;e.preventDefault();const l=[...$('tl').querySelectorAll('[data-o]')].map(x=>x.dataset.o),i=l.indexOf(h.dataset.h),j=i+d;if(j<0||j>=l.length)return;[l[i],l[j]]=[l[j],l[i]];setOrder(l)});
 // showing a project on the Lock Screen
 // quick taps wait for each other, so none is saved over another
 let turn=Promise.resolve();const inTurn=f=>turn=turn.then(f,f);
