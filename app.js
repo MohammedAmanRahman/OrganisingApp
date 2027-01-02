@@ -4,7 +4,7 @@ const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const par=s=>{const[a,b,c]=s.split('-').map(Number);return new Date(a,b-1,c)};
 const shift=(s,n)=>{const d=par(s);d.setDate(d.getDate()+n);return iso(d)},today=()=>iso(new Date());
-const fmt=(s,o)=>par(s).toLocaleDateString('en-GB',o),ok=s=>/^\d{4}-\d\d-\d\d$/.test(s||'');
+const FM={},fmt=(s,o)=>(FM[JSON.stringify(o)]??=new Intl.DateTimeFormat('en-GB',o)).format(par(s)),ok=s=>/^\d{4}-\d\d-\d\d$/.test(s||'');
 const long=s=>fmt(s,{weekday:'long',day:'numeric',month:'long',year:s.slice(0,4)===today().slice(0,4)?undefined:'numeric'});
 const near=s=>{const t=today();return s===t?'Today':s===shift(t,1)?'Tomorrow':s===shift(t,-1)?'Yesterday':''};
 const monday=()=>{const t=today();return shift(t,8-(par(t).getDay()||7))};
@@ -87,6 +87,8 @@ function timeline(){const D={},at=d=>D[d]??={c:[],p:[],s:[]};
     g.c.sort((a,b)=>(a.x.doneAt||a.x.created)-(b.x.doneAt||b.x.created));g.s.sort((a,b)=>a.x.created-b.x.created);const on=GR.filter(([n])=>g[n].length);
     return h+`<div class="tl"><button class="dh" data-dy="${d}" aria-expanded="${o}" aria-label="${esc(long(d))}, ${on.map(([n,t])=>t+': '+g[n].map(e=>esc(e.x.text)).join(', ')).join('. ')}"><span class="td"><small>${fmt(d,{weekday:'short'})}</small><b>${par(d).getDate()}</b></span><span class="tb">${o?`<span class="ti">${esc(near(d)||long(d))}</span><small>${on.map(([n,t])=>{const c=n==='p'?g.p.reduce((a,e)=>a+e.l.length,0):g[n].length;return c+' '+(n==='p'?c===1?'task done':'tasks done':t.toLowerCase())}).join(' · ')}</small>`:on.map(([n,t,c])=>`<span class="dg"><span class="tag ${c}">${t}</span>${g[n].map(e=>`<span class="ti">${esc(e.x.text)}</span>`).join('')}</span>`).join('')}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button>${o?`<div class="dd">${on.map(([n,t,c])=>`<span class="tag ${c}">${t}</span>${g[n].map(({x,l})=>`<button class="it" data-e="${esc(x.id)}"><span class="ti">${esc(x.text)}</span>${dates(x,x.done&&ok(x.doneOn)?'c':'')}${n==='p'?`<span class="tk still">${l.map(([t])=>`<span class="done"><span>${esc(t.t)}</span></span>`).join('')}</span>`:bullets(x,true).replace(/<(\/?)div/g,'<$1span').replace(/ role="\w+"/g,'')}</button>`).join('')}`).join('')}</div>`:''}</div>`}).join('')+(l.length>rows_?'<button id="morer" class="soft wide">Show earlier</button>':'')}
 
+// only what is on the screen is drawn: a phone shows one list at a time, a laptop shows two
+const wide=matchMedia('(min-width:800px)'),seen=v=>v===view||wide.matches&&view!=='time'&&v!=='time';wide.addEventListener('change',()=>render());
 function render(){
   const T=today(),open=items.filter(x=>!x.done),done=items.filter(x=>x.done&&ok(x.doneOn));
   document.body.dataset.view=view;
@@ -98,24 +100,24 @@ function render(){
   arrange(open);
   const late=open.filter(overdue);
   $('fa').hidden=tab!=='todo'||moving;const N={todo:open.length,completed:done.length+partly().length,deleted:[...all.values()].filter(x=>x.deleted&&x.text).length};document.querySelectorAll('[data-tab]').forEach(b=>{const k=b.dataset.tab,s=k===tab;b.setAttribute('aria-selected',s);b.tabIndex=s?0:-1;b.lastChild.textContent=live?N[k]:''});
-  if(live&&!drag)html($('tl'),tab!=='todo'?other():!open.length?'<p class="none">Nothing planned. Add something above and it will wait here until you complete it.</p>':
+  if(live&&!drag&&seen('todo'))html($('tl'),tab!=='todo'?other():!open.length?'<p class="none">Nothing planned. Add something above and it will wait here until you complete it.</p>':
     `<div class="gh">${late.length?`<h3 class="late">${late.length} overdue</h3>`:'<h3></h3>'}${moving||late.every(x=>routine(x.id))?'':'<button id="mv" class="link">Move to today</button>'}${moving||open.length>1?`<button id="ro" class="link">${moving?'Done':'Reorder'}</button>`:''}</div>`
     +(moving?`<ul class="mo_">${open.map(x=>`<li data-o="${esc(x.id)}" data-p="${pins().includes(x.id)}"><span class="gap${pins().includes(x.id)?' pn':''}"></span><span class="ti">${esc(x.text)}</span><button class="hd" data-h="${esc(x.id)}" aria-label="Move ${esc(x.text)}: drag, or use the up and down keys"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14"/></svg></button></li>`).join('')}</ul>`:list(open.map(x=>row(x)))));
-  if(live)html($('tm'),timeline());
+  if(live&&seen('time'))html($('tm'),timeline());
   // look back
-  const q=query=$('q').value.trim().toLowerCase(),n={},p={};done.forEach(x=>n[x.doneOn]=(n[x.doneOn]||0)+1);const ticked=items.flatMap(x=>tasks(x.notes).map((t,i)=>({...t,i,x})).filter(t=>t.d));ticked.forEach(t=>n[t.d]=(n[t.d]||0)+1);const planned=open.flatMap(x=>tasks(x.notes).map((t,i)=>({...t,i,x})).filter(t=>!t.d&&t.due));open.forEach(x=>{if(x.due)p[x.due]=(p[x.due]||0)+1});planned.forEach(t=>p[t.due]=(p[t.due]||0)+1);
+  const q=query=$('q').value.trim().toLowerCase();if(!seen('done'))return;const n={},p={};done.forEach(x=>n[x.doneOn]=(n[x.doneOn]||0)+1);const ticked=items.flatMap(x=>tasks(x.notes).map((t,i)=>({...t,i,x})).filter(t=>t.d));ticked.forEach(t=>n[t.d]=(n[t.d]||0)+1);const planned=open.flatMap(x=>tasks(x.notes).map((t,i)=>({...t,i,x})).filter(t=>!t.d&&t.due));open.forEach(x=>{if(x.due)p[x.due]=(p[x.due]||0)+1});planned.forEach(t=>p[t.due]=(p[t.due]||0)+1);
   const m=month||(sel||T).slice(0,7),f=par(m+'-01'),len=new Date(f.getFullYear(),f.getMonth()+1,0).getDate();
   $('mn').textContent=f.toLocaleDateString('en-GB',{month:'long',year:'numeric'});
   html($('grid'),['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>`<span>${d}</span>`).join('')+Array.from({length:len},(_,i)=>{const d=m+'-'+String(i+1).padStart(2,'0');return`<button data-day="${d}" ${i?'':`style="grid-column:${(f.getDay()+6)%7+1}"`} class="${d===T?'tod ':''}${d===sel?'sel':''}" aria-label="${long(d)}, ${n[d]||0} done, ${p[d]||0} to do" aria-pressed="${d===sel}">${i+1}<i>${n[d]?'<u class="g"></u>':''}${p[d]?'<u class="b"></u>':''}</i></button>`}).join(''));
   const day=sel||T,future=day>T;$('did').placeholder=future?'Plan something for '+fmt(day,{day:'numeric',month:'long'}):sel&&sel!==T?'Add something you did on '+fmt(day,{day:'numeric',month:'long'}):'What have you done today?';$('did').setAttribute('aria-label',$('did').placeholder);
   $('cal').hidden=$('fd').hidden=!!q;
   if(!live)return;
-  const sort=(a,b)=>(a.doneAt||a.created)-(b.doneAt||b.created),of=(d,a,k)=>list([...a.filter(x=>x.doneOn===d).sort(sort).map(x=>row(x)),...k.filter(t=>t.d===d).map(t=>`<li class="done">${box(t.x,t,t.i,'')}<button class="it" data-e="${esc(t.x.id)}"><span class="ti">${esc(t.t)}</span><small>${esc(t.x.text)}</small></button></li>`)]);
+  const sort=(a,b)=>(a.doneAt||a.created)-(b.doneAt||b.created),by=(a,f)=>{const m={};for(const x of a)(m[f(x)]??=[]).push(x);return m},of=(d,a,k)=>list([...(a[d]||[]).sort(sort).map(x=>row(x)),...(k[d]||[]).map(t=>`<li class="done">${box(t.x,t,t.i,'')}<button class="it" data-e="${esc(t.x.id)}"><span class="ti">${esc(t.t)}</span><small>${esc(t.x.text)}</small></button></li>`)]);
   let h;
   if(sel&&!q){const pl=open.filter(x=>x.due===sel),dn=done.filter(x=>x.doneOn===sel),dk=ticked.filter(t=>t.d===sel),pt=planned.filter(t=>t.due===sel),any=dn.length+dk.length;
-    h=`<button id="alld" class="link">Show all days</button>`+block(sel,(any?of(sel,dn,dk):'')+(pl.length+pt.length?`<h4>To do</h4>${list([...pl.map(x=>row(x)),...pt.map(t=>`<li>${box(t.x,t,t.i,'')}<button class="it" data-e="${esc(t.x.id)}"><span class="ti">${esc(t.t)}</span><small>${esc(t.x.text)}${t.at?' · '+t.at:''}</small></button></li>`)])}`:'')+(pl.length||pt.length||any?'':`<p class="none">${future?'Nothing planned':'Nothing logged'} for this day.</p>`))}
-  else{const r=q?done.filter(x=>(x.text.toLowerCase()+' '+words(x.notes)).includes(q)):done,rk=q?ticked.filter(t=>(t.t+' '+t.x.text).toLowerCase().includes(q)):ticked,ds=[...new Set([...r.map(x=>x.doneOn),...rk.map(t=>t.d)])].sort().reverse();
-    h=ds.slice(0,shown).map(d=>block(d,of(d,r,rk))).join('')+(ds.length>shown?'<button id="more" class="soft wide">Show earlier days</button>':'')||`<p class="none">${q?'Nothing you have done matches that search.':'Your days will build up here as you tick things off or log them.'}</p>`}
+    h=`<button id="alld" class="link">Show all days</button>`+block(sel,(any?of(sel,{[sel]:dn},{[sel]:dk}):'')+(pl.length+pt.length?`<h4>To do</h4>${list([...pl.map(x=>row(x)),...pt.map(t=>`<li>${box(t.x,t,t.i,'')}<button class="it" data-e="${esc(t.x.id)}"><span class="ti">${esc(t.t)}</span><small>${esc(t.x.text)}${t.at?' · '+t.at:''}</small></button></li>`)])}`:'')+(pl.length||pt.length||any?'':`<p class="none">${future?'Nothing planned':'Nothing logged'} for this day.</p>`))}
+  else{const r=q?done.filter(x=>(x.text.toLowerCase()+' '+words(x.notes)).includes(q)):done,rk=q?ticked.filter(t=>(t.t+' '+t.x.text).toLowerCase().includes(q)):ticked,R=by(r,x=>x.doneOn),K=by(rk,t=>t.d),ds=[...new Set([...Object.keys(R),...Object.keys(K)])].sort().reverse();
+    h=ds.slice(0,shown).map(d=>block(d,of(d,R,K))).join('')+(ds.length>shown?'<button id="more" class="soft wide">Show earlier days</button>':'')||`<p class="none">${q?'Nothing you have done matches that search.':'Your days will build up here as you tick things off or log them.'}</p>`}
   html($('dl'),h);
 }
 const show2=v=>{view=v;moving=false;scrollTo(0,0);render()};
@@ -218,25 +220,26 @@ $('e-set').onchange=()=>$('e-date').min=$('e-set').value;$('ed').onclose=()=>edi
 $('fe').onsubmit=async e=>{e.preventDefault();const x=items.find(y=>y.id===editing),text=$('e-text').value.trim();if(!x){$('ed').close();return}if(!text){$('e-text').focus();return}
   const notes=edT.get();if(tooLong(notes))return;const d=$('e-date').value||null,o={text,notes:notes===tasks(x.notes).map(line).join('\n')?x.notes||'':notes,...(x.done?{doneOn:d}:{due:d})},s=$('e-set').value;if(ok(s)&&s!==setOn(x))o.created=stamp(s);const at=d?clock($('e-at').value):'',tm=!x.done&&at!==timeOf(x)?[tmRec(x.id,at)]:[];if(!tm.length&&Object.keys(o).every(k=>o[k]===(x[k]??null))||await saveAll([{id:x.id,...o},...tm]))$('ed').close()};
 $('e-del').onclick=async()=>{const x=items.find(y=>y.id===editing);if(x){$('ed').close();remove(x)}};
-setInterval(()=>{const t=today(),m=Math.floor(Date.now()/6e4);if((t!==lastDay||m!==lastMin)&&!/^(date|time)$/.test(document.activeElement?.type)){lastDay=t;lastMin=m;render()}},30000);
+const beat=()=>{if(document.hidden)return;const t=today(),timed=items.some(x=>!x.done&&(timeOf(x)||/\[d \S+ \d/.test(x.notes))),m=Math.floor(Date.now()/(timed?6e4:36e5));if((t!==lastDay||m!==lastMin)&&!/^(date|time)$/.test(document.activeElement?.type)){lastDay=t;lastMin=m;render()}};
+setInterval(beat,30000);document.addEventListener('visibilitychange',beat);
 
 // storage on this device
 const all=new Map(),req=r=>new Promise((a,b)=>{r.onsuccess=()=>a(r.result);r.onerror=()=>b(r.error)});
 const opened=(()=>{const r=indexedDB.open('todo-and-done',1);r.onupgradeneeded=()=>{r.result.createObjectStore('items',{keyPath:'id'});r.result.createObjectStore('meta')};return req(r)})();
 const chan='BroadcastChannel'in window?new BroadcastChannel('todo-and-done'):null;
-const show=()=>{items=[...all.values()].filter(x=>!x.deleted);render();status()};
+const show=(draw=true)=>{items=[...all.values()].filter(x=>!x.deleted);if(draw)render();status()};
 // memory changes at once and the disk follows in the same order, so a sync that starts during a save can never put back the old version
 async function keep(list,meta){const was=list.map(x=>[x,all.get(x.id)]);list.forEach(x=>all.set(x.id,x));
   try{const t=(await opened).transaction(['items','meta'],'readwrite');
   list.forEach(x=>t.objectStore('items').put(x));for(const k in meta)t.objectStore('meta').put(meta[k],k);
   await new Promise((a,b)=>{t.oncomplete=a;t.onerror=t.onabort=()=>b(t.error)})}
   catch(e){was.forEach(([x,o])=>{if(all.get(x.id)===x)o?all.set(x.id,o):all.delete(x.id)});throw e}
-  Object.assign(M,meta);show();chan?.postMessage(1)}
+  Object.assign(M,meta);show(was.some(([x,o])=>!o||o.edited!==x.edited||body(o)!==body(x)));if(list.length||meta?.url)chan?.postMessage(1)}
 async function load(){const t=(await opened).transaction(['items','meta']),i=req(t.objectStore('items').getAll()),k=req(t.objectStore('meta').getAllKeys()),v=req(t.objectStore('meta').getAll());
   const[I,K,V]=await Promise.all([i,k,v]);I.forEach(x=>{const c=all.get(x.id);if(!c||x.edited>=c.edited)all.set(x.id,x)});K.forEach((n,j)=>M[n]=V[j]);live=true;show()}
 if(chan)chan.onmessage=()=>load();
 // Google Drive sync
-const M={url:'',key:'',epoch:'',seq:0,at:0};let busy=false,again=false,err='',wait;
+const M={url:'',key:'',epoch:'',seq:0,at:0};let busy=false,again=false,err='',wait,fails=0,tried=0,acted=Date.now();
 const wire=({dirty,bases,...x})=>x;
 const body=x=>JSON.stringify([x.text,x.notes,x.due,x.done,x.doneOn,x.doneAt,x.created,x.deleted]);
 const beats=(a,b)=>!b||(a.edited!==b.edited?a.edited>b.edited:body(a)>body(b));
@@ -253,7 +256,7 @@ async function ask(url,o){const sent=JSON.stringify(o),c=new AbortController(),t
   finally{clearTimeout(t)}}
 async function sync(){
   if(!M.url||!navigator.onLine){status();return}if(busy){again=true;return}
-  busy=true;err='';status();
+  busy=true;err='';tried=Date.now();status();
   try{for(let k=0;k<20;k++){
     const out=[...all.values()].filter(x=>x.dirty).slice(0,500).map(x=>({...x,bases:[...(x.bases||[]).filter(b=>b!==x.edited),x.edited].slice(-30)}));
     if(out.length)await keep(out.filter(x=>all.get(x.id).edited===x.edited));
@@ -262,14 +265,18 @@ async function sync(){
     const got=r.items.map(valid).filter(Boolean),has=new Set(got.map(x=>x.id));
     got.forEach(x=>{const c=up.get(x.id)||all.get(x.id);if(beats(x,c))up.set(x.id,{...x,dirty:0,bases:[x.edited]})});
     if(r.fresh)for(const[id,c]of all)if(!has.has(id))up.set(id,{...(up.get(id)||c),dirty:1});
-    await keep([...up.values()],{epoch:r.epoch,seq:r.seq,at:Date.now()});
+    if(up.size||r.epoch!==M.epoch||r.seq!==M.seq)await keep([...up.values()],{epoch:r.epoch,seq:r.seq,at:Date.now()});else M.at=Date.now();
     if(![...all.values()].some(x=>x.dirty))break}
-  }catch(e){err=e.message}
-  busy=false;status();if(again){again=false;soon()}else if(err&&!/key is wrong/.test(err)){clearTimeout(wait);wait=setTimeout(sync,15000)}
+  fails=0}catch(e){err=e.message;fails++}
+  busy=false;status();if(again){again=false;soon()}else if(err&&!/key is wrong/.test(err)){clearTimeout(wait);wait=setTimeout(sync,Math.min(15000*2**(fails-1),3e5))}
 }
 function soon(){clearTimeout(wait);wait=setTimeout(sync,300)}
-addEventListener('online',sync);addEventListener('offline',status);addEventListener('focus',sync);addEventListener('pageshow',e=>{if(e.persisted)sync()});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden||[...all.values()].some(x=>x.dirty))sync()});setInterval(()=>{if(!document.hidden)sync()},60000);
+// looks for changes from your other devices: at once when you come back, every minute while you use it, every 5 minutes if it just sits open
+const unsent=()=>[...all.values()].some(x=>x.dirty),back=()=>{acted=Date.now();if(!busy&&(acted-tried>5000||unsent()))sync()};
+addEventListener('online',()=>{fails=0;sync()});addEventListener('offline',status);addEventListener('focus',back);addEventListener('pageshow',e=>{if(e.persisted)back()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)back();else if(unsent())sync()});
+for(const n of['pointerdown','pointermove','keydown','wheel'])addEventListener(n,()=>{const t=Date.now(),idle=t-acted;acted=t;if(idle>6e4&&t-tried>6e4&&!busy)sync()},{passive:true,capture:true});
+setInterval(()=>{const t=Date.now();if(!document.hidden&&!busy&&!(err&&fails)&&(t-acted<6e5||t-tried>=295e3))sync()},60000);
 $('sync').onclick=()=>{$('s-url').value=M.url;$('s-key').value=M.key;$('s-msg').hidden=true;$('conn').open=!M.url;status();$('sd').showModal()};$('now').onclick=sync;$('s-x').onclick=()=>$('sd').close();
 $('s-url').oninput=e=>{const p=e.target.value.trim().split(/\s+/);if(p.length===2){e.target.value=p[0];$('s-key').value=p[1]}};
 $('s-copy').onclick=async()=>{try{await navigator.clipboard.writeText(M.url+' '+M.key);toast('Sync code copied. Keep it private: it opens your lists')}catch{toast('Copying was blocked')}$('sd').close()};
@@ -288,10 +295,10 @@ try{const v=sessionStorage.getItem('view');if(v==='done'||v==='time')view=v;sess
 render();load().then(sync,()=>{toast('This browser is blocking storage, so nothing can be saved here')});
 navigator.storage?.persist?.();
 // update itself: look for a new version on opening or returning, then reload once nothing is half typed
-if('serviceWorker'in navigator){const sw=navigator.serviceWorker,had=!!sw.controller;let ready=false,last=0,reg;
+if('serviceWorker'in navigator){const sw=navigator.serviceWorker,had=!!sw.controller;let ready=false,last=0,reg,poll;
   const swap=()=>{if(ready&&!document.querySelector('dialog[open]')&&!$('what').value&&!$('did').value&&!addT.get()){try{sessionStorage.setItem('view',view)}catch{}ready=false;location.reload()}};
-  const look=()=>{if(reg&&!document.hidden&&navigator.onLine&&Date.now()-last>30000){last=Date.now();reg.update().catch(()=>{})}};
-  sw.addEventListener('controllerchange',()=>{if(had){ready=true;swap()}});
+  const look=()=>{if(reg&&!document.hidden&&navigator.onLine&&Date.now()-last>60000){last=Date.now();reg.update().catch(()=>{})}};
+  sw.addEventListener('controllerchange',()=>{if(had){ready=true;swap();if(ready&&!poll)poll=setInterval(swap,5000)}});
   sw.register('sw.js').then(r=>{reg=r;look()}).catch(()=>{});
-  addEventListener('focus',look);addEventListener('pageshow',look);document.addEventListener('visibilitychange',()=>{look();swap()});setInterval(()=>{swap();look()},15000)}
+  addEventListener('focus',look);addEventListener('pageshow',look);document.addEventListener('visibilitychange',()=>{look();swap()});setInterval(look,18e5)}
 }
