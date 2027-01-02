@@ -60,3 +60,5 @@ summary{list-style:none;justify-content:space-between}summary::-webkit-details-m
 .tb .ti{overflow-wrap:anywhere}.tt_{white-space:pre-line;overflow-wrap:anywhere;font-size:16px;line-height:1.45;color:#c3c8d2;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden;margin-top:2px}.tt_ .dn{color:var(--dim);text-decoration:line-through}.tag{display:inline-block;margin-top:8px;font-size:14px;font-weight:600;padding:3px 10px;border-radius:7px;background:#8fb3e826;color:var(--blue)}.tag.ok{background:#8cc5a026;color:var(--green)}
 #t-time[aria-selected=true]{color:var(--blue)}
 @media(min-width:800px){body[data-view=time] main{display:block}nav{display:flex;gap:6px;max-width:1120px;margin:10px auto 0;padding-inline:18px}nav button{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:16px}nav svg{width:20px;fill:none;stroke:currentColor;stroke-width:1.800;stroke-linecap:round;stroke-linejoin:round}nav #t-done{display:none}body:not([data-view=time]) #t-todo,body[data-view=time] #t-time{background:var(--up2);color:var(--ink)}}
+
+.when .pin{margin-top:12px}.desc .pin+.pin{margin-top:0}

@@ -8,14 +8,14 @@ const fmt=(s,o)=>par(s).toLocaleDateString('en-GB',o),ok=s=>/^\d{4}-\d\d-\d\d$/.
 const long=s=>fmt(s,{weekday:'long',day:'numeric',month:'long',year:s.slice(0,4)===today().slice(0,4)?undefined:'numeric'});
 const near=s=>{const t=today();return s===t?'Today':s===shift(t,1)?'Tomorrow':s===shift(t,-1)?'Yesterday':''};
 const monday=()=>{const t=today();return shift(t,8-(par(t).getDay()||7))};
-let items=[],live=false,view='todo',tab='todo',cap=100,pick='today',setd=null,sel=null,month=null,editing=null,tt,shown=30,rows_=60,lastDay=today();
+let items=[],live=false,view='todo',tab='todo',cap=100,pick='today',setd=null,sel=null,month=null,editing=null,tt,shown=30,rows_=60,lastDay=today(),rep=false;
 const TICK='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path d="M7.5 12.4l3 3 6-6.4"/></svg>';
 
 function toast(m,undo){clearTimeout(tt);const t=$('toast');t.firstChild.textContent=m;t.lastChild.hidden=!undo;t.lastChild.onclick=()=>{t.hidden=true;undo()};t.hidden=false;tt=setTimeout(()=>t.hidden=true,undo?8000:5000)}
-const save=async o=>{const c=all.get(o.id);o={text:'',notes:'',due:null,done:false,doneOn:null,doneAt:null,created:Date.now(),deleted:false,...c,...o,edited:Math.max(Date.now(),(c?.edited||0)+1),dirty:1};
-  try{await keep([o])}catch{toast('That could not be saved on this device');return false}soon();return true};
+const save=o=>saveAll([o]),saveAll=async l=>{l=l.map(o=>{const c=all.get(o.id);return{text:'',notes:'',due:null,done:false,doneOn:null,doneAt:null,created:Date.now(),deleted:false,...c,...o,edited:Math.max(Date.now(),(c?.edited||0)+1),dirty:1}});
+  try{await keep(l)}catch{toast('That could not be saved on this device');return false}soon();return true};
 const put=(id,o)=>save({id,...o});
-async function create(o,input){const t=input.value;input.value='';if(!await save({id:crypto.randomUUID(),...o})){if(!input.value)input.value=t;return false}return true}
+async function create(o,input,daily){const t=input.value,id=crypto.randomUUID();input.value='';if(!await saveAll([{id,...o},...(daily?[rtRec(id,true)]:[])])){if(!input.value)input.value=t;return false}return true}
 
 const setOn=x=>iso(new Date(x.created)),stamp=d=>d===today()?Date.now():par(d).getTime()+432e5;
 const short=s=>fmt(s,s.slice(0,4)===today().slice(0,4)?{weekday:'short',day:'numeric',month:'short'}:{day:'numeric',month:'short',year:'numeric'});
@@ -26,7 +26,7 @@ const dates=(x,m)=>m==='c'?pair('Set',short(setOn(x)),['Completed',short(x.doneO
 const bare=s=>s.replace(/^\s*[-–•*]\s*(?=\D)/,'').trim(),line=t=>'- '+(t.d?`[x ${t.d}] `:'')+t.t,tasks=n=>String(n||'').split('\n').map(l=>{const s=l.replace(/^\s*[-–•*]\s*/,'').trim(),m=/^\[x (\d{4}-\d\d-\d\d)\]\s*(.+)$/.exec(s);return m?{t:m[2],d:m[1]}:{t:s,d:''}}).filter(x=>x.t),words=n=>tasks(n).map(t=>t.t).join(' ').toLowerCase();
 const CHECK='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path d="M7.5 12.4l3 3 6-6.4"/></svg>',box=(x,t,i,c)=>`<button class="tick ${c}" data-k="${esc(x.id)}|${i}" data-w="${esc(t.t)}" aria-label="${t.d?'Mark task as not done':'Mark task as done'}: ${esc(t.t)}">${CHECK}</button>`;
 const bullets=(x,still)=>{const l=tasks(x.notes);return l.length?`<div class="tk${still?' still':''}" role="list">${l.map((t,i)=>`<div role="listitem" class="${t.d?'done':''}">${still?'':box(x,t,i,'tt')}<span>${esc(t.t)}</span></div>`).join('')}</div>`:''};
-const tally=x=>{const l=tasks(x.notes),n=l.filter(t=>t.d).length;const s=[l.length?`${n} of ${l.length} task${l.length===1?'':'s'} done`:'',pins().includes(x.id)?'On Lock Screen':''].filter(Boolean).join(' · ');return s?`<small class="tally">${s}</small>`:''};
+const tally=x=>{const l=tasks(x.notes),n=l.filter(t=>t.d).length;const s=[l.length?`${n} of ${l.length} task${l.length===1?'':'s'} done`:'',pins().includes(x.id)?'On Lock Screen':'',!x.done&&routine(x.id)?'Daily':''].filter(Boolean).join(' · ');return s?`<small class="tally">${s}</small>`:''};
 function editor(box){
   const fit=t=>{if(!CSS.supports('field-sizing','content')&&t.offsetParent){t.style.height='auto';t.style.height=t.scrollHeight+2+'px'}},all=()=>[...box.querySelectorAll('textarea')];
   const add=(v='',after,day='')=>{const d=document.createElement('div');d.className=day?'tr done':'tr';d.dataset.tickd=day;d.innerHTML='<i aria-hidden="true"></i><textarea rows="1" aria-label="Task" placeholder="Describe a task"></textarea><button type="button" aria-label="Remove this task">×</button>';
@@ -46,16 +46,20 @@ const addT=editor($('info')),edT=editor($('e-tasks'));addT.set('');
 const MAX=6,PIN='lockscreen',pins=()=>{let l;try{l=JSON.parse(all.get(PIN)?.notes||'[]')}catch{}return(Array.isArray(l)?l:[]).filter(i=>{const x=all.get(i);return x&&!x.deleted&&!x.done}).slice(0,MAX)};
 const setPins=l=>put(PIN,{deleted:true,text:'',notes:JSON.stringify(l),created:0});
 const pinBox=x=>{const on=pins().includes(x.id);return`<button class="pin" role="checkbox" aria-checked="${on}" data-pin="${esc(x.id)}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="6"/><path d="M7 12.4l3.300 3.300L17 9"/></svg>Show on Lock Screen</button>`};
+// a routine is a project done every day: a small hidden record beside it says so, and each completed day is kept as its own finished entry
+const RT='rt-',routine=i=>all.get(RT+i)?.notes==='1',rtRec=(i,on)=>({id:RT+i,deleted:true,text:'',notes:on?'1':'',created:0}),logId=(i,d)=>i.slice(0,54)+'-r'+d.replace(/-/g,'');
+const fresh=n=>tasks(n).map(t=>'- '+t.t).join('\n'),base=x=>{const b=all.get(/^(.+)-r\d{8}$/.exec(x.id)?.[1]);return b&&!b.deleted&&!b.done&&routine(b.id)?b:null};
+const rtBox=x=>`<button class="pin" role="checkbox" aria-checked="${routine(x.id)}" data-rt="${esc(x.id)}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="6"/><path d="M7 12.4l3.300 3.300L17 9"/></svg>Routine, repeats every day</button>`;
 const opened_=new Set();let query='';
 const isOpen=x=>opened_.has(x.id)||!!(query&&x.done&&words(x.notes).includes(query));
 const ACTS={t:[['ask','done','yes','Completed'],['act','dead','','Update deadline'],['ask','remove','no','Remove']],c:[['act','back','','Move back to To do'],['ask','remove','no','Remove']],x:[['act','restore','','Restore'],['ask','purge','no','Delete permanently']]};
-const row=(x,m)=>{m='cx'.includes(m)?m:x.done?'':'t';return`<li class="${x.done&&m!=='x'?'done':''}">${m==='x'||m==='t'?'<span class="gap"></span>':`<button class="tick" data-t="${esc(x.id)}" aria-label="Move back to To do: ${esc(x.text)}">${TICK}</button>`}<button class="it" data-${m==='x'?'x':'e'}="${esc(x.id)}"><span class="ti">${esc(x.text)}</span>${m?dates(x,m):''}${m==='t'?tally(x):''}</button>${x.notes||m?`<button class="more" data-x="${esc(x.id)}" aria-expanded="${isOpen(x)}" aria-label="${m?'Tasks and options for':'Tasks in'} ${esc(x.text)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button>${isOpen(x)?`<div class="desc">${bullets(x,m==='x')}${m==='t'?`<button class="link plus" data-act="more" data-id="${esc(x.id)}">+ Add a task</button>${pinBox(x)}`:''}${m==='c'&&x.due?`<p class="was">Deadline was ${esc(long(x.due))}</p>`:''}${m?`<div class="acts">${ACTS[m].map(([k,v,c,l])=>`<button class="${c}" data-${k}="${v}" data-id="${esc(x.id)}">${l}</button>`).join('')}</div>`:''}</div>`:''}`:''}</li>`};
+const row=(x,m)=>{m='cx'.includes(m)?m:x.done?'':'t';return`<li class="${x.done&&m!=='x'?'done':''}">${m==='x'||m==='t'?'<span class="gap"></span>':`<button class="tick" data-t="${esc(x.id)}" aria-label="Move back to To do: ${esc(x.text)}">${TICK}</button>`}<button class="it" data-${m==='x'?'x':'e'}="${esc(x.id)}"><span class="ti">${esc(x.text)}</span>${m?dates(x,m):''}${m==='t'?tally(x):''}</button>${x.notes||m?`<button class="more" data-x="${esc(x.id)}" aria-expanded="${isOpen(x)}" aria-label="${m?'Tasks and options for':'Tasks in'} ${esc(x.text)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button>${isOpen(x)?`<div class="desc">${bullets(x,m==='x')}${m==='t'?`<button class="link plus" data-act="more" data-id="${esc(x.id)}">+ Add a task</button>${rtBox(x)}${pinBox(x)}`:''}${m==='c'&&x.due?`<p class="was">Deadline was ${esc(long(x.due))}</p>`:''}${m?`<div class="acts">${ACTS[m].map(([k,v,c,l])=>`<button class="${c}" data-${k}="${v}" data-id="${esc(x.id)}">${l}</button>`).join('')}</div>`:''}</div>`:''}`:''}</li>`};
 function other(){const T=today(),c=tab==='completed',bin=[...all.values()].filter(x=>x.deleted&&x.text),on=c?x=>x.doneOn:x=>iso(new Date(x.edited));
   const r=(c?items.filter(x=>x.done&&ok(x.doneOn)):bin).sort((a,b)=>on(a)<on(b)?1:on(a)>on(b)?-1:c?(b.doneAt||b.created)-(a.doneAt||a.created):b.edited-a.edited),G=[['Today',d=>d>=T],['Yesterday',d=>d===shift(T,-1)],['Last 7 days',d=>d<shift(T,-1)&&d>shift(T,-7)],['Earlier',d=>d<=shift(T,-7)]];
   if(!r.length)return`<p class="none">${c?'Nothing completed yet. Projects you complete will be listed here.':'Nothing deleted. Projects you remove wait here until you restore them or delete them permanently.'}</p>`;
   return G.map(([n,f])=>{const g=r.slice(0,cap).filter(x=>f(on(x)));return g.length?`<div class="gh"><h3>${n}</h3></div>${list(g.map(x=>row(x,c?'c':'x')))}`:''}).join('')+(r.length>cap?'<button id="morel" class="soft wide">Show more</button>':'')}
 const list=a=>`<ul>${a.join('')}</ul>`;
-function html(el,h){if(el._h===h)return;const a=document.activeElement,k=el.contains(a)&&['t','e','x','day','k','pin'].find(k=>a.dataset[k]),v=k&&a.dataset[k];el.innerHTML=el._h=h;if(k)[...el.querySelectorAll('[data-'+k+']')].find(b=>b.dataset[k]===v)?.focus()}
+function html(el,h){if(el._h===h)return;const a=document.activeElement,k=el.contains(a)&&['t','e','x','day','k','pin','rt'].find(k=>a.dataset[k]),v=k&&a.dataset[k];el.innerHTML=el._h=h;if(k)[...el.querySelectorAll('[data-'+k+']')].find(b=>b.dataset[k]===v)?.focus()}
 const block=(d,body)=>`<div class="day"><div class="num" aria-hidden="true"><b>${par(d).getDate()}</b>${fmt(d,{weekday:'short'})}</div><div><h3>${near(d)||long(d)}</h3>${body}</div></div>`;
 
 // every project and logged entry once, newest first, on the day it was set (or on the earlier day it was logged for)
@@ -63,7 +67,7 @@ function timeline(){const at=x=>{const s=setOn(x);return x.done&&ok(x.doneOn)&&x
   if(!all_.length)return'<p class="none">Your timeline builds up here as you add projects and log what you have done.</p>';let m='';
   return all_.slice(0,rows_).map(([x,d])=>{const k=d.slice(0,7),c=new Date(x.created),t=d===setOn(x)&&(c.getHours()!==12||c.getMinutes()||c.getSeconds())?c.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):'',l=tasks(x.notes);
     const h=k===m?'':`<h3 class="mo">${par(d).toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</h3>`;m=k;
-    return h+`<button class="tl" data-e="${esc(x.id)}"><span class="td" aria-label="${esc(long(d))}"><small>${fmt(d,{weekday:'short'})}</small><b>${par(d).getDate()}</b><small>${t}</small></span><span class="tb"><span class="ti">${esc(x.text)}</span>${l.length?`<span class="tt_">${l.map(t=>`<span class="${t.d?'dn':''}">• ${esc(t.t)}</span>`).join('\n')}</span>`:''}<span class="tag ${x.done?'ok':''}">${x.done?'Completed'+(x.doneOn!==d&&ok(x.doneOn)?' '+esc(fmt(x.doneOn,{day:'numeric',month:'short'})):''):'To do'}</span></span></button>`}).join('')+(all_.length>rows_?'<button id="morer" class="soft wide">Show earlier</button>':'')}
+    return h+`<button class="tl" data-e="${esc(x.id)}"><span class="td" aria-label="${esc(long(d))}"><small>${fmt(d,{weekday:'short'})}</small><b>${par(d).getDate()}</b><small>${t}</small></span><span class="tb"><span class="ti">${esc(x.text)}</span>${l.length?`<span class="tt_">${l.map(t=>`<span class="${t.d?'dn':''}">• ${esc(t.t)}</span>`).join('\n')}</span>`:''}<span class="tag ${x.done?'ok':''}">${x.done?'Completed'+(x.doneOn!==d&&ok(x.doneOn)?' '+esc(fmt(x.doneOn,{day:'numeric',month:'short'})):''):routine(x.id)?'Daily routine':'To do'}</span></span></button>`}).join('')+(all_.length>rows_?'<button id="morer" class="soft wide">Show earlier</button>':'')}
 
 function render(){
   const T=today(),open=items.filter(x=>!x.done),done=items.filter(x=>x.done&&ok(x.doneOn));
@@ -72,11 +76,11 @@ function render(){
   $('date').textContent=fmt(T,{weekday:'long',day:'numeric',month:'long'});
   // plan ahead
   document.querySelectorAll('[data-d]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.d===pick));
-  $('pk').classList.toggle('on',ok(pick));$('pt').textContent=ok(pick)?short(pick):'Pick a day';if(!ok(pick))$('due').value='';$('sn').setAttribute('aria-pressed',!setd);$('sk').classList.toggle('on',!!setd);$('st').textContent=setd?short(setd):'Pick a day';$('set').value=setd||'';
+  $('pk').classList.toggle('on',ok(pick));$('pt').textContent=ok(pick)?short(pick):'Pick a day';if(!ok(pick))$('due').value='';$('sn').setAttribute('aria-pressed',!setd);$('rt').setAttribute('aria-checked',rep);$('sk').classList.toggle('on',!!setd);$('st').textContent=setd?short(setd):'Pick a day';$('set').value=setd||'';
   open.sort((a,b)=>(a.due||'9')<(b.due||'9')?-1:(a.due||'9')>(b.due||'9')?1:a.created-b.created);
   const late=open.filter(x=>x.due&&x.due<T),tm=shift(T,1),wk=shift(T,7),G=[['Due today',x=>x.due===T],['Due tomorrow',x=>x.due===tm],['Next 7 days',x=>x.due>tm&&x.due<wk],['Later',x=>x.due>=wk],['Ongoing',x=>!x.due]];
   $('fa').hidden=tab!=='todo';const N={todo:open.length,completed:done.length,deleted:[...all.values()].filter(x=>x.deleted&&x.text).length};document.querySelectorAll('[data-tab]').forEach(b=>{const k=b.dataset.tab,s=k===tab;b.setAttribute('aria-selected',s);b.tabIndex=s?0:-1;b.lastChild.textContent=live?N[k]:''});
-  if(live)html($('tl'),tab!=='todo'?other():(late.length?`<div class="gh"><h3 class="late">Overdue</h3><button id="mv" class="link">Move to today</button></div>${list(late.map(x=>row(x)))}`:'')
+  if(live)html($('tl'),tab!=='todo'?other():(late.length?`<div class="gh"><h3 class="late">Overdue</h3>${late.every(x=>routine(x.id))?'':'<button id="mv" class="link">Move to today</button>'}</div>${list(late.map(x=>row(x)))}`:'')
     +G.map(([n,f])=>{const r=open.filter(f);return r.length?`<div class="gh"><h3>${n}</h3></div>${list(r.map(x=>row(x)))}`:''}).join('')
     +(open.length?'':'<p class="none">Nothing planned. Add something above and it will wait here until you complete it.</p>'));
   if(live)html($('tm'),timeline());
@@ -105,11 +109,12 @@ let held=false;const shut=()=>{if(!$('fa').contains(document.activeElement))$('f
 $('fa').addEventListener('focusin',()=>$('fa').classList.add('open'));$('fa').addEventListener('focusout',()=>setTimeout(()=>held||shut()));
 addEventListener('pointerdown',()=>held=true,true);for(const n of['pointerup','pointercancel'])addEventListener(n,()=>setTimeout(()=>{held=false;shut()},60),true);
 $('fa').addEventListener('mousedown',e=>{if(e.target.closest('.chip')&&!e.target.closest('label'))e.preventDefault()});
-document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{pick=b.dataset.d;render();$('what').focus()});
+document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{pick=b.dataset.d;if(!pick)rep=false;render();$('what').focus()});
+$('rt').onclick=()=>{rep=!rep;if(rep&&pick==='')pick='today';render();$('what').focus()};
 $('sn').onclick=()=>{setd=null;render();$('what').focus()};
 $('set').onchange=e=>{setd=e.target.value===today()?null:e.target.value||null;render()};
 $('due').onchange=e=>{pick=e.target.value||'today';render()};
-$('fa').onsubmit=async e=>{e.preventDefault();const i=$('what'),text=i.value.trim();i.focus();if(!text)return;const due=pick==='today'?today():pick==='tomorrow'?shift(today(),1):pick==='week'?monday():pick||null,s=setd||today();if(due&&due<s){toast('The deadline is before the set date');return}const notes=addT.get();if(tooLong(notes))return;addT.set('');if(!await create({text,notes,due,created:stamp(s)},i)){addT.set(notes);return}{setd=null;render();if(due!==today())toast(due?'Added, deadline '+(near(due).toLowerCase()||long(due)):'Added as ongoing')}};
+$('fa').onsubmit=async e=>{e.preventDefault();const i=$('what'),text=i.value.trim();i.focus();if(!text)return;const due=pick==='today'?today():pick==='tomorrow'?shift(today(),1):pick==='week'?monday():pick||null,s=setd||today();if(due&&due<s){toast('The deadline is before the set date');return}const notes=addT.get();if(tooLong(notes))return;addT.set('');if(!await create({text,notes,due,created:stamp(s)},i,rep)){addT.set(notes);return}{const daily=rep;setd=null;rep=false;render();if(daily)toast('Added as a daily routine');else if(due!==today())toast(due?'Added, deadline '+(near(due).toLowerCase()||long(due)):'Added as ongoing')}};
 $('fd').onsubmit=e=>{e.preventDefault();const i=$('did'),text=i.value.trim(),d=sel||today();i.focus();if(text)create(d>today()?{text,due:d}:{text,done:true,doneOn:d,doneAt:d===today()?Date.now():null},i)};
 $('q').oninput=()=>{shown=30;render()};
 const mon=n=>{const f=par((month||(sel||today()).slice(0,7))+'-01');f.setMonth(f.getMonth()+n);month=iso(f).slice(0,7);render()};
@@ -117,18 +122,17 @@ $('mp').onclick=()=>mon(-1);$('mx').onclick=()=>mon(1);$('mn').onclick=()=>{sel=
 document.querySelector('main').addEventListener('click',async e=>{
   const c=e.target.closest('[data-day]'),t=e.target.closest('[data-t]'),b=e.target.closest('[data-e]'),w=e.target.closest('[data-x]'),id=e.target.id;
   const a=e.target.closest('[data-ask]'),h=e.target.closest('[data-act]');if(a)ask2(a.dataset.ask,a.dataset.id);
-  if(h?.dataset.act==='dead')redate(h.dataset.id);else if(h?.dataset.act==='more'){edit(h.dataset.id);edT.next()}else if(h){const x=all.get(h.dataset.id),k=h.dataset.act;if(x){const was=k==='back'?{done:x.done,doneOn:x.doneOn,doneAt:x.doneAt}:{deleted:true};if(await put(x.id,k==='back'?{done:false,doneOn:null,doneAt:null}:{deleted:false})){opened_.delete(x.id);render();toast(k==='back'?'Moved back to To do':'Restored to '+(x.done?'Completed':'To do'),()=>put(x.id,was))}}}
+  if(h?.dataset.act==='dead')redate(h.dataset.id);else if(h?.dataset.act==='more'){edit(h.dataset.id);edT.next()}else if(h){const x=all.get(h.dataset.id),k=h.dataset.act;if(x&&k==='back')await reopen(x);else if(x&&await put(x.id,{deleted:false})){opened_.delete(x.id);render();toast('Restored to '+(x.done?'Completed':'To do'),()=>put(x.id,{deleted:true}))}}
   const k=e.target.closest('[data-k]');if(k){const[i,j]=k.dataset.k.split('|'),w=k.dataset.w,was=await mark(i,+j,w);if(was!==null)toast(was?'Task is not done':'Task done',()=>mark(i,+j,w,was))}
-  const pb=e.target.closest('[data-pin]');if(pb)pin(pb.dataset.pin)
+  const pb=e.target.closest('[data-pin]');if(pb)pin(pb.dataset.pin);const rb=e.target.closest('[data-rt]');if(rb)daily(rb.dataset.rt)
   if(id==='morel'){cap+=200;render()}
   if(w){const k=w.dataset.x;opened_.has(k)?opened_.delete(k):opened_.add(k);render()}
   if(c){sel=sel===c.dataset.day?null:c.dataset.day;month=c.dataset.day.slice(0,7);render()}
   if(id==='alld'){sel=month=null;render()}
   if(id==='morer'){rows_+=60;render()}
   if(id==='more'){shown+=60;render()}
-  if(id==='mv'){const o=items.filter(x=>!x.done&&x.due&&x.due<today()).map(x=>[x.id,x.due]);for(const[i]of o)await put(i,{due:today()});toast('Moved to today',async()=>{for(const[i,d]of o)await put(i,{due:d})})}
-  if(t){const x=items.find(y=>y.id===t.dataset.t);if(!x)return;const was={done:x.done,doneOn:x.doneOn,doneAt:x.doneAt};
-    if(x.done&&await put(x.id,{done:false,doneOn:null,doneAt:null}))toast('Moved back to To do',()=>put(x.id,was))}
+  if(id==='mv'){const o=items.filter(x=>!x.done&&x.due&&x.due<today()&&!routine(x.id)).map(x=>[x.id,x.due]);for(const[i]of o)await put(i,{due:today()});toast('Moved to today',async()=>{for(const[i,d]of o)await put(i,{due:d})})}
+  if(t){const x=items.find(y=>y.id===t.dataset.t);if(x?.done)await reopen(x)}
   if(b)edit(b.dataset.e);
 });
 // showing a project on the Lock Screen
@@ -142,25 +146,37 @@ function full(id){const x=all.get(id);$('l-t').textContent='It can show '+MAX+' 
 $('l-x').onclick=()=>$('ld').close();
 // completing and removing
 const mark=(id,i,w,day)=>inTurn(async()=>{const x=all.get(id);if(!x||x.deleted)return null;const l=tasks(x.notes),t=l[i]?.t===w?l[i]:l.find(t=>t.t===w);if(!t)return null;const was=t.d;t.d=day??(was?'':today());return await put(id,{notes:l.map(line).join('\n')})?was:null})
-async function finish(x){const was={done:x.done,doneOn:x.doneOn,doneAt:x.doneAt};if(await put(x.id,{done:true,doneOn:today(),doneAt:Date.now()})){opened_.delete(x.id);render();toast('Completed',()=>put(x.id,was))}}
-async function purge(x){if(await put(x.id,{deleted:true,text:'',notes:'',due:null,done:false,doneOn:null,doneAt:null,created:0})){opened_.delete(x.id);toast('Permanently deleted')}}
+async function finish(x){if(routine(x.id))return inTurn(()=>finishDay(x.id));const was={done:x.done,doneOn:x.doneOn,doneAt:x.doneAt};if(await put(x.id,{done:true,doneOn:today(),doneAt:Date.now()})){opened_.delete(x.id);render();toast('Completed',()=>put(x.id,was))}}
+// one day of a routine: that day is logged, and the routine itself comes back clean for the next day
+const early=x=>{const l=all.get(logId(x.id,today()));return routine(x.id)&&l&&!l.deleted&&l.done&&x.due>today()};
+async function finishDay(id){const x=all.get(id),T=today(),next=shift(T,1);if(!x||x.deleted||x.done||early(x))return;const due=x.due>next?x.due:next,log={id:logId(id,T),text:x.text,notes:x.notes,due:x.due,done:true,doneOn:T,doneAt:Date.now(),created:Date.now(),deleted:false};
+  if(await saveAll([log,{id,due,notes:fresh(x.notes)}])){opened_.delete(id);render();toast('Done for today. Next one is '+(near(due).toLowerCase()||short(due)),()=>saveAll([{id:log.id,deleted:true,text:'',notes:''},{id,due:x.due,notes:x.notes}]))}}
+// taking back a finished entry. One day of a routine goes back into the routine, so it is never listed twice
+async function reopen(x){const was={done:x.done,doneOn:x.doneOn,doneAt:x.doneAt,text:x.text,notes:x.notes,deleted:false},b=base(x);let l,m='Moved back to To do';
+  if(!b)l=[{id:x.id,done:false,doneOn:null,doneAt:null}];
+  else if(x.doneOn===today())l=[{id:x.id,deleted:true,text:'',notes:''},{id:b.id,due:x.due||today(),notes:fresh(x.notes)===fresh(b.notes)?x.notes:b.notes}];
+  else{l=[{id:x.id,deleted:true}];m='No longer done on '+short(x.doneOn)}
+  if(await saveAll(l)){opened_.delete(x.id);render();toast(m,()=>saveAll([{id:x.id,...was},...(l[1]?[{id:b.id,due:b.due,notes:b.notes}]:[])]))}}
+const daily=id=>inTurn(async()=>{const x=all.get(id);if(!x||x.deleted||x.done)return;const on=!routine(id),due=x.due||null;
+  if(await saveAll([rtRec(id,on),...(on&&!due?[{id,due:today()}]:[])]))toast(on?'Now a daily routine':'No longer a routine',()=>saveAll([rtRec(id,!on),...(on&&!due?[{id,due}]:[])]))});
+async function purge(x){if(routine(x.id)&&!await saveAll([rtRec(x.id,false)]))return;if(await put(x.id,{deleted:true,text:'',notes:'',due:null,done:false,doneOn:null,doneAt:null,created:0})){opened_.delete(x.id);toast('Permanently deleted')}}
 async function remove(x){if(await put(x.id,{deleted:true})){opened_.delete(x.id);render()}else return;toast('Moved to Deleted',()=>put(x.id,{deleted:false}))}
-function ask2(kind,id){const x=all.get(id);if(!x)return;const d=kind==='done',p=kind==='purge';$('cd').className=d?'yes':'no';$('c-q').textContent=d?'Are you sure it is completed?':p?'Are you sure you want to permanently delete?':'Are you sure you want to remove?';$('c-t').textContent=x.text;$('c-w').textContent=p?'This cannot be undone. It will be gone from all your devices.':'';$('c-y').textContent=d?'Yes, completed':p?'Yes, delete':'Yes, remove';
+function ask2(kind,id){const x=all.get(id);if(!x)return;const d=kind==='done',p=kind==='purge';if(d&&early(x)){toast('Already done today. It is due again '+(near(x.due).toLowerCase()||short(x.due)));return}$('cd').className=d?'yes':'no';$('c-q').textContent=d?'Are you sure it is completed?':p?'Are you sure you want to permanently delete?':'Are you sure you want to remove?';$('c-t').textContent=x.text;$('c-w').textContent=p?'This cannot be undone. It will be gone from all your devices.':d&&routine(id)?'It will be logged for today and come back tomorrow.':!d&&routine(id)?'This removes the whole routine. The days you have done stay logged.':'';$('c-y').textContent=d?'Yes, completed':p?'Yes, delete':'Yes, remove';
   $('c-y').onclick=()=>{$('cd').close();const now=all.get(id);if(now&&(p?now.deleted:!now.deleted&&!(d&&now.done)))(d?finish:p?purge:remove)(now)};$('cd').showModal()}
 $('c-n').onclick=()=>$('cd').close();
 // a new deadline
 let rd=null;
 const quick={today,tomorrow:()=>shift(today(),1),week:monday,'':()=>null};
 function paint(){const x=all.get(rd.id),s=x?setOn(x):'',n=rd.due,same=n===(x?.due||null),say=d=>d?short(d)+' ('+left(d)+')':'∞ Ongoing',bad=!!n&&n<s;
-  document.querySelectorAll('[data-r]').forEach(b=>{const v=quick[b.dataset.r]();b.setAttribute('aria-pressed',!same&&n===v);b.disabled=!!v&&v<s});$('r-date').min=s;$('r-date').value=n||'';
+  document.querySelectorAll('[data-r]').forEach(b=>{const v=quick[b.dataset.r]();b.setAttribute('aria-pressed',!same&&n===v);b.disabled=(!!v&&v<s)||(!v&&routine(rd.id))});$('r-date').min=s;$('r-date').value=n||'';
   $('r-w').textContent='Now: '+say(x?.due);$('r-n').textContent=same?'Pick a new deadline.':bad?'That is before the project was set ('+short(s)+').':'New: '+say(n);$('r-n').className=bad?'late':same?'':'new';$('r-y').disabled=same||bad}
 function redate(id){const x=all.get(id);if(!x||x.done||x.deleted)return;rd={id,due:x.due||null};$('r-t').textContent=x.text;paint();$('rd').showModal()}
 document.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{rd.due=quick[b.dataset.r]();paint()});
-$('r-date').onchange=e=>{rd.due=e.target.value||null;paint()};$('r-c').onclick=()=>$('rd').close();
+$('r-date').onchange=e=>{rd.due=e.target.value||(routine(rd.id)?all.get(rd.id).due:null);paint()};$('r-c').onclick=()=>$('rd').close();
 $('fr').onsubmit=async e=>{e.preventDefault();const{id,due}=rd,x=all.get(id);if(!x||x.done||x.deleted){$('rd').close();toast('That project is no longer in To do');return}if($('r-y').disabled)return;const was=x.due||null;
   if(await put(id,{due})){$('rd').close();toast(due?'Deadline is now '+(near(due).toLowerCase()||short(due)):'Now ongoing',()=>put(id,{due:was}))}};
 // editing
-function edit(id){const x=items.find(y=>y.id===id);if(!x)return;editing=id;$('e-dl').textContent=x.done?'Done on':'Deadline';$('e-tl').textContent=x.done?'Title':'Project';$('e-set').value=setOn(x);$('e-set').max=x.done?today():'';$('e-date').required=!!x.done;$('e-date').max=x.done?today():'';$('e-text').value=x.text;$('e-date').value=(x.done?x.doneOn:x.due)||'';edT.set(x.notes);$('e-clr').hidden=!!x.done;$('e-date').min=$('e-set').value;$('ed').showModal();edT.fit()}
+function edit(id){const x=items.find(y=>y.id===id);if(!x)return;editing=id;$('e-dl').textContent=x.done?'Done on':'Deadline';$('e-tl').textContent=x.done?'Title':'Project';$('e-set').value=setOn(x);$('e-set').max=x.done?today():'';$('e-date').required=!!x.done||routine(id);$('e-date').max=x.done?today():'';$('e-text').value=x.text;$('e-date').value=(x.done?x.doneOn:x.due)||'';edT.set(x.notes);$('e-clr').hidden=!!x.done||routine(id);$('e-date').min=$('e-set').value;$('ed').showModal();edT.fit()}
 $('e-set').onchange=()=>$('e-date').min=$('e-set').value;$('ed').onclose=()=>editing=null;$('e-x').onclick=()=>$('ed').close();$('e-clr').onclick=()=>$('e-date').value='';
 $('fe').onsubmit=async e=>{e.preventDefault();const x=items.find(y=>y.id===editing),text=$('e-text').value.trim();if(!x){$('ed').close();return}if(!text){$('e-text').focus();return}
   const notes=edT.get();if(tooLong(notes))return;const d=$('e-date').value||null,o={text,notes:notes===tasks(x.notes).map(line).join('\n')?x.notes||'':notes,...(x.done?{doneOn:d}:{due:d})},s=$('e-set').value;if(ok(s)&&s!==setOn(x))o.created=stamp(s);if(Object.keys(o).every(k=>o[k]===(x[k]??null))||await put(x.id,o))$('ed').close()};
