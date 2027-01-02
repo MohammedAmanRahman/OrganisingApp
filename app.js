@@ -26,7 +26,7 @@ const dates=(x,m)=>m==='c'?pair('Set',short(setOn(x)),['Completed',short(x.doneO
 const bare=s=>s.replace(/^\s*[-–•*]\s*(?=\D)/,'').trim(),line=t=>'- '+(t.d?`[x ${t.d}] `:'')+t.t,tasks=n=>String(n||'').split('\n').map(l=>{const s=l.replace(/^\s*[-–•*]\s*/,'').trim(),m=/^\[x (\d{4}-\d\d-\d\d)\]\s*(.+)$/.exec(s);return m?{t:m[2],d:m[1]}:{t:s,d:''}}).filter(x=>x.t),words=n=>tasks(n).map(t=>t.t).join(' ').toLowerCase();
 const CHECK='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path d="M7.5 12.4l3 3 6-6.4"/></svg>',box=(x,t,i,c)=>`<button class="tick ${c}" data-k="${esc(x.id)}|${i}" data-w="${esc(t.t)}" aria-label="${t.d?'Mark task as not done':'Mark task as done'}: ${esc(t.t)}">${CHECK}</button>`;
 const bullets=(x,still)=>{const l=tasks(x.notes);return l.length?`<div class="tk${still?' still':''}" role="list">${l.map((t,i)=>`<div role="listitem" class="${t.d?'done':''}">${still?'':box(x,t,i,'tt')}<span>${esc(t.t)}</span></div>`).join('')}</div>`:''};
-const tally=x=>{const l=tasks(x.notes),n=l.filter(t=>t.d).length;return l.length?`<small class="tally">${n} of ${l.length} task${l.length===1?'':'s'} done</small>`:''};
+const tally=x=>{const l=tasks(x.notes),n=l.filter(t=>t.d).length;const s=[l.length?`${n} of ${l.length} task${l.length===1?'':'s'} done`:'',pins().includes(x.id)?'On Lock Screen':''].filter(Boolean).join(' · ');return s?`<small class="tally">${s}</small>`:''};
 function editor(box){
   const fit=t=>{if(!CSS.supports('field-sizing','content')&&t.offsetParent){t.style.height='auto';t.style.height=t.scrollHeight+2+'px'}},all=()=>[...box.querySelectorAll('textarea')];
   const add=(v='',after,day='')=>{const d=document.createElement('div');d.className=day?'tr done':'tr';d.dataset.tickd=day;d.innerHTML='<i aria-hidden="true"></i><textarea rows="1" aria-label="Task" placeholder="Describe a task"></textarea><button type="button" aria-label="Remove this task">×</button>';
@@ -42,16 +42,20 @@ function editor(box){
   return{set(n){box.querySelectorAll('.tr').forEach(d=>d.remove());const t=tasks(n);(t.length?t:[{t:'',d:''}]).forEach(v=>add(v.t,null,v.d))},fit:()=>all().forEach(fit),get:()=>all().map(t=>({t:bare(t.value),d:t.closest('.tr').dataset.tickd})).filter(t=>t.t).map(line).join('\n'),next(){const l=all();(l.find(t=>!t.value.trim())||add()).focus()}}}
 const tooLong=n=>n.length>20000&&!toast('That is too much text for one project. Split it into two');
 const addT=editor($('info')),edT=editor($('e-tasks'));addT.set('');
+// projects ticked for the Lock Screen: their ids sit in one hidden record, so a limit holds on every device and nothing is ever copied
+const MAX=6,PIN='lockscreen',pins=()=>{let l;try{l=JSON.parse(all.get(PIN)?.notes||'[]')}catch{}return(Array.isArray(l)?l:[]).filter(i=>{const x=all.get(i);return x&&!x.deleted&&!x.done}).slice(0,MAX)};
+const setPins=l=>put(PIN,{deleted:true,text:'',notes:JSON.stringify(l),created:0});
+const pinBox=x=>{const on=pins().includes(x.id);return`<button class="pin" role="checkbox" aria-checked="${on}" data-pin="${esc(x.id)}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="6"/><path d="M7 12.4l3.300 3.300L17 9"/></svg>Show on Lock Screen</button>`};
 const opened_=new Set();let query='';
 const isOpen=x=>opened_.has(x.id)||!!(query&&x.done&&words(x.notes).includes(query));
 const ACTS={t:[['ask','done','yes','Completed'],['act','dead','','Update deadline'],['ask','remove','no','Remove']],c:[['act','back','','Move back to To do'],['ask','remove','no','Remove']],x:[['act','restore','','Restore'],['ask','purge','no','Delete permanently']]};
-const row=(x,m)=>{m='cx'.includes(m)?m:x.done?'':'t';return`<li class="${x.done&&m!=='x'?'done':''}">${m==='x'?'<span class="gap"></span>':`<button class="tick" data-t="${esc(x.id)}" aria-label="${x.done?'Move back to To do':'Mark as done'}: ${esc(x.text)}">${TICK}</button>`}<button class="it" data-${m==='x'?'x':'e'}="${esc(x.id)}"><span class="ti">${esc(x.text)}</span>${m?dates(x,m):''}${m==='t'?tally(x):''}</button>${x.notes||m?`<button class="more" data-x="${esc(x.id)}" aria-expanded="${isOpen(x)}" aria-label="${m?'Tasks and options for':'Tasks in'} ${esc(x.text)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button>${isOpen(x)?`<div class="desc">${bullets(x,m==='x')}${m==='t'?`<button class="link plus" data-act="more" data-id="${esc(x.id)}">+ Add a task</button>`:''}${m==='c'&&x.due?`<p class="was">Deadline was ${esc(long(x.due))}</p>`:''}${m?`<div class="acts">${ACTS[m].map(([k,v,c,l])=>`<button class="${c}" data-${k}="${v}" data-id="${esc(x.id)}">${l}</button>`).join('')}</div>`:''}</div>`:''}`:''}</li>`};
+const row=(x,m)=>{m='cx'.includes(m)?m:x.done?'':'t';return`<li class="${x.done&&m!=='x'?'done':''}">${m==='x'?'<span class="gap"></span>':`<button class="tick" data-t="${esc(x.id)}" aria-label="${x.done?'Move back to To do':'Mark as done'}: ${esc(x.text)}">${TICK}</button>`}<button class="it" data-${m==='x'?'x':'e'}="${esc(x.id)}"><span class="ti">${esc(x.text)}</span>${m?dates(x,m):''}${m==='t'?tally(x):''}</button>${x.notes||m?`<button class="more" data-x="${esc(x.id)}" aria-expanded="${isOpen(x)}" aria-label="${m?'Tasks and options for':'Tasks in'} ${esc(x.text)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button>${isOpen(x)?`<div class="desc">${bullets(x,m==='x')}${m==='t'?`<button class="link plus" data-act="more" data-id="${esc(x.id)}">+ Add a task</button>${pinBox(x)}`:''}${m==='c'&&x.due?`<p class="was">Deadline was ${esc(long(x.due))}</p>`:''}${m?`<div class="acts">${ACTS[m].map(([k,v,c,l])=>`<button class="${c}" data-${k}="${v}" data-id="${esc(x.id)}">${l}</button>`).join('')}</div>`:''}</div>`:''}`:''}</li>`};
 function other(){const T=today(),c=tab==='completed',bin=[...all.values()].filter(x=>x.deleted&&x.text),on=c?x=>x.doneOn:x=>iso(new Date(x.edited));
   const r=(c?items.filter(x=>x.done&&ok(x.doneOn)):bin).sort((a,b)=>on(a)<on(b)?1:on(a)>on(b)?-1:c?(b.doneAt||b.created)-(a.doneAt||a.created):b.edited-a.edited),G=[['Today',d=>d>=T],['Yesterday',d=>d===shift(T,-1)],['Last 7 days',d=>d<shift(T,-1)&&d>shift(T,-7)],['Earlier',d=>d<=shift(T,-7)]];
   if(!r.length)return`<p class="none">${c?'Nothing completed yet. Projects you tick off will be listed here.':'Nothing deleted. Projects you remove wait here until you restore them or delete them permanently.'}</p>`;
   return G.map(([n,f])=>{const g=r.slice(0,cap).filter(x=>f(on(x)));return g.length?`<div class="gh"><h3>${n}</h3></div>${list(g.map(x=>row(x,c?'c':'x')))}`:''}).join('')+(r.length>cap?'<button id="morel" class="soft wide">Show more</button>':'')}
 const list=a=>`<ul>${a.join('')}</ul>`;
-function html(el,h){if(el._h===h)return;const a=document.activeElement,k=el.contains(a)&&['t','e','x','day','k'].find(k=>a.dataset[k]),v=k&&a.dataset[k];el.innerHTML=el._h=h;if(k)[...el.querySelectorAll('[data-'+k+']')].find(b=>b.dataset[k]===v)?.focus()}
+function html(el,h){if(el._h===h)return;const a=document.activeElement,k=el.contains(a)&&['t','e','x','day','k','pin'].find(k=>a.dataset[k]),v=k&&a.dataset[k];el.innerHTML=el._h=h;if(k)[...el.querySelectorAll('[data-'+k+']')].find(b=>b.dataset[k]===v)?.focus()}
 const block=(d,body)=>`<div class="day"><div class="num" aria-hidden="true"><b>${par(d).getDate()}</b>${fmt(d,{weekday:'short'})}</div><div><h3>${near(d)||long(d)}</h3>${body}</div></div>`;
 
 function render(){
@@ -107,6 +111,7 @@ document.querySelector('main').addEventListener('click',async e=>{
   const a=e.target.closest('[data-ask]'),h=e.target.closest('[data-act]');if(a)ask2(a.dataset.ask,a.dataset.id);
   if(h?.dataset.act==='dead')redate(h.dataset.id);else if(h?.dataset.act==='more'){edit(h.dataset.id);edT.next()}else if(h){const x=all.get(h.dataset.id),k=h.dataset.act;if(x){const was=k==='back'?{done:x.done,doneOn:x.doneOn,doneAt:x.doneAt}:{deleted:true};if(await put(x.id,k==='back'?{done:false,doneOn:null,doneAt:null}:{deleted:false})){opened_.delete(x.id);render();toast(k==='back'?'Moved back to To do':'Restored to '+(x.done?'Completed':'To do'),()=>put(x.id,was))}}}
   const k=e.target.closest('[data-k]');if(k){const[i,j]=k.dataset.k.split('|'),w=k.dataset.w,was=await mark(i,+j,w);if(was!==null)toast(was?'Task is not done':'Task done',()=>mark(i,+j,w,was))}
+  const pb=e.target.closest('[data-pin]');if(pb)pin(pb.dataset.pin)
   if(id==='morel'){cap+=200;render()}
   if(w){const k=w.dataset.x;opened_.has(k)?opened_.delete(k):opened_.add(k);render()}
   if(c){sel=sel===c.dataset.day?null:c.dataset.day;month=c.dataset.day.slice(0,7);render()}
@@ -117,8 +122,17 @@ document.querySelector('main').addEventListener('click',async e=>{
     if(!x.done)finish(x);else if(await put(x.id,{done:false,doneOn:null,doneAt:null}))toast('Moved back to To do',()=>put(x.id,was))}
   if(b)edit(b.dataset.e);
 });
+// showing a project on the Lock Screen
+// quick taps wait for each other, so none is saved over another
+let turn=Promise.resolve();const inTurn=f=>turn=turn.then(f,f);
+const pin=id=>inTurn(async()=>{const was=pins(),on=was.includes(id);if(!on&&was.length>=MAX)return full(id);
+  if(await setPins(on?was.filter(i=>i!==id):[...was,id]))toast(on?'Off your Lock Screen':'On your Lock Screen',()=>setPins(was))})
+function full(id){const x=all.get(id);$('l-t').textContent='It can show '+MAX+' projects. To add “'+x.text+'”, choose one to remove:';
+  $('l-l').innerHTML=pins().map(i=>`<button type="button" data-out="${esc(i)}"><span>${esc(all.get(i).text)}</span><b>Remove</b></button>`).join('');
+  $('l-l').onclick=async e=>{const b=e.target.closest('[data-out]');if(!b)return;const was=pins(),n=all.get(id);$('ld').close();if(!n||n.deleted||n.done)return;const l=was.filter(i=>i!==b.dataset.out&&i!==id);if(l.length<MAX&&await setPins([...l,id]))toast('Lock Screen updated',()=>setPins(was))};$('ld').showModal()}
+$('l-x').onclick=()=>$('ld').close();
 // completing and removing
-async function mark(id,i,w,day){const x=all.get(id);if(!x||x.deleted)return null;const l=tasks(x.notes),t=l[i]?.t===w?l[i]:l.find(t=>t.t===w);if(!t)return null;const was=t.d;t.d=day??(was?'':today());return await put(id,{notes:l.map(line).join('\n')})?was:null}
+const mark=(id,i,w,day)=>inTurn(async()=>{const x=all.get(id);if(!x||x.deleted)return null;const l=tasks(x.notes),t=l[i]?.t===w?l[i]:l.find(t=>t.t===w);if(!t)return null;const was=t.d;t.d=day??(was?'':today());return await put(id,{notes:l.map(line).join('\n')})?was:null})
 async function finish(x){const was={done:x.done,doneOn:x.doneOn,doneAt:x.doneAt};if(await put(x.id,{done:true,doneOn:today(),doneAt:Date.now()})){opened_.delete(x.id);render();toast('Completed',()=>put(x.id,was))}}
 async function purge(x){if(await put(x.id,{deleted:true,text:'',notes:'',due:null,done:false,doneOn:null,doneAt:null,created:0})){opened_.delete(x.id);toast('Permanently deleted')}}
 async function remove(x){if(await put(x.id,{deleted:true})){opened_.delete(x.id);render()}else return;toast('Moved to Deleted',()=>put(x.id,{deleted:false}))}
@@ -149,10 +163,13 @@ const all=new Map(),req=r=>new Promise((a,b)=>{r.onsuccess=()=>a(r.result);r.one
 const opened=(()=>{const r=indexedDB.open('todo-and-done',1);r.onupgradeneeded=()=>{r.result.createObjectStore('items',{keyPath:'id'});r.result.createObjectStore('meta')};return req(r)})();
 const chan='BroadcastChannel'in window?new BroadcastChannel('todo-and-done'):null;
 const show=()=>{items=[...all.values()].filter(x=>!x.deleted);render();status()};
-async function keep(list,meta){const t=(await opened).transaction(['items','meta'],'readwrite');
+// memory changes at once and the disk follows in the same order, so a sync that starts during a save can never put back the old version
+async function keep(list,meta){const was=list.map(x=>[x,all.get(x.id)]);list.forEach(x=>all.set(x.id,x));
+  try{const t=(await opened).transaction(['items','meta'],'readwrite');
   list.forEach(x=>t.objectStore('items').put(x));for(const k in meta)t.objectStore('meta').put(meta[k],k);
-  await new Promise((a,b)=>{t.oncomplete=a;t.onerror=t.onabort=()=>b(t.error)});
-  list.forEach(x=>all.set(x.id,x));Object.assign(M,meta);show();chan?.postMessage(1)}
+  await new Promise((a,b)=>{t.oncomplete=a;t.onerror=t.onabort=()=>b(t.error)})}
+  catch(e){was.forEach(([x,o])=>{if(all.get(x.id)===x)o?all.set(x.id,o):all.delete(x.id)});throw e}
+  Object.assign(M,meta);show();chan?.postMessage(1)}
 async function load(){const t=(await opened).transaction(['items','meta']),i=req(t.objectStore('items').getAll()),k=req(t.objectStore('meta').getAllKeys()),v=req(t.objectStore('meta').getAll());
   const[I,K,V]=await Promise.all([i,k,v]);I.forEach(x=>{const c=all.get(x.id);if(!c||x.edited>=c.edited)all.set(x.id,x)});K.forEach((n,j)=>M[n]=V[j]);live=true;show()}
 if(chan)chan.onmessage=()=>load();
