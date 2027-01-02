@@ -36,7 +36,7 @@ const bullets=(x,still)=>{const l=tasks(x.notes);return l.length?`<div class="tk
 const tally=x=>!x.done&&routine(x.id)?'<small class="tally">Daily</small>':'';
 function editor(box,first){
   const fit=t=>{if(!CSS.supports('field-sizing','content')&&t.offsetParent){t.style.height='auto';t.style.height=t.scrollHeight+2+'px'}},all=()=>[...box.querySelectorAll('textarea')];
-  const plan=(d,due,at)=>{d.querySelector('.td_')?.remove();d.querySelector('.cal').setAttribute('aria-pressed',!!due);if(!due)return;const p=document.createElement('div');p.className='td_';p.innerHTML='<input type="date" aria-label="Task deadline"><input type="time" aria-label="Task time, optional"><button type="button" class="link">Remove task deadline</button>';const[a,b]=p.querySelectorAll('input');a.value=due;b.value=at;d.append(p)};
+  const plan=(d,due,at)=>{d.querySelector('.td_')?.remove();d.querySelector('.cal').setAttribute('aria-pressed',!!due);if(!due)return;const p=document.createElement('div');p.className='td_';p.innerHTML='<input type="date" aria-label="Task deadline"><span class="tw"><input type="time" aria-label="Task time, optional"><small aria-hidden="true">Time</small></span><button type="button" class="link">Remove task deadline</button>';const[a,b]=p.querySelectorAll('input');a.value=due;b.value=at;const m=()=>b.parentElement.classList.toggle('mt',!b.value);m();b.oninput=b.onchange=m;d.append(p)};
   const add=(v='',after,day='',due='',at='')=>{const d=document.createElement('div');d.className=day?'tr done':'tr';d.dataset.tickd=day;d.innerHTML='<i aria-hidden="true"></i><textarea rows="1" aria-label="Task" placeholder="Describe a task"></textarea><button type="button" class="cal" aria-label="Deadline for this task"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500h16M8 3.500v3M16 3.500v3M5.500 5h13A1.500 1.500 0 0120 6.500v12a1.500 1.500 0 01-1.500 1.500h-13A1.500 1.500 0 014 18.500v-12A1.500 1.500 0 015.500 5z"/></svg></button><button type="button" class="rm" aria-label="Remove this task">×</button>';plan(d,due,at);
     const t=d.querySelector('textarea');t.value=v;after?after.after(d):box.insertBefore(d,box.lastChild);fit(t);return t};
   const drop=d=>{const l=all(),i=l.indexOf(d.querySelector('textarea'));if(l.length===1){l[0].value='';d.dataset.tickd='';d.className='tr';plan(d);fit(l[0]);l[0].focus();return}d.remove();const t=all()[Math.max(0,i-1)];t.focus();t.setSelectionRange(t.value.length,t.value.length)};
@@ -115,19 +115,22 @@ const show2=v=>{view=v;scrollTo(0,0);render()};
 $('t-todo').onclick=()=>show2('todo');$('t-done').onclick=()=>show2('done');$('t-time').onclick=()=>show2('time');
 const go=t=>{tab=t;cap=100;render()};
 document.querySelectorAll('[data-tab]').forEach((b,i,l)=>{b.onclick=()=>go(b.dataset.tab);b.onkeydown=e=>{const d=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(d){e.preventDefault();const n=l[(i+d+3)%3];go(n.dataset.tab);n.focus()}}});
-// adding: the date choices open with the box, and close only after a tap outside has finished, so the tap still lands
-let held=false;const shut=()=>{if(!$('fa').contains(document.activeElement))$('fa').classList.remove('open')};
-$('fa').addEventListener('focusin',()=>$('fa').classList.add('open'));$('fa').addEventListener('focusout',()=>setTimeout(()=>held||shut()));
-addEventListener('pointerdown',()=>held=true,true);for(const n of['pointerup','pointercancel'])addEventListener(n,()=>setTimeout(()=>{held=false;shut()},60),true);
+// adding: the form opens with the box. It closes after Cancel, or after a tap outside while it is still empty, and never just because
+// the keyboard or a date picker closed: on an iPhone those take the focus away
+const coarse=matchMedia('(pointer:coarse)'),foc=()=>coarse.matches||$('what').focus();
+const filled=()=>$('what').value.trim()||addT.get()||$('info').querySelector('.td_')||pick!=='today'||$('at').value||setd||rep,shut=()=>$('fa').classList.remove('open');
+const clear=()=>{$('what').value='';addT.set('');pick='today';setd=null;rep=false;$('at').value='';shut();document.activeElement?.blur();render()};
+let going;const open_=()=>{clearTimeout(going);$('fa').classList.add('open')};$('fa').addEventListener('focusin',open_);$('what').addEventListener('click',open_);$('what').addEventListener('input',open_);$('a-x').onclick=clear;
+addEventListener('pointerup',e=>{const inside=e.composedPath().includes($('fa'));if(!inside){clearTimeout(going);going=setTimeout(()=>{if(!filled())shut()},60)}},true);
 $('fa').addEventListener('mousedown',e=>{if(e.target.closest('.chip')&&!e.target.closest('label'))e.preventDefault()});
-document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{pick=b.dataset.d;if(!pick){rep=false;$('at').value=''}render();$('what').focus()});
-$('rt').onclick=()=>{rep=!rep;if(rep&&pick==='')pick='today';render();$('what').focus()};
+document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{pick=b.dataset.d;if(!pick){rep=false;$('at').value=''}render();foc()});
+$('rt').onclick=()=>{rep=!rep;if(rep&&pick==='')pick='today';render();foc()};
 const pickDay=()=>pick==='today'?today():pick==='tomorrow'?shift(today(),1):pick==='week'?monday():pick||null;
 $('at').onchange=()=>{if($('at').value&&pick==='')pick='today';render()};$('at-x').onclick=()=>{$('at').value='';render()};
-$('sn').onclick=()=>{setd=null;render();$('what').focus()};
+$('sn').onclick=()=>{setd=null;render();foc()};
 $('set').onchange=e=>{setd=e.target.value===today()?null:e.target.value||null;render()};
 $('due').onchange=e=>{pick=e.target.value||'today';render()};
-$('fa').onsubmit=async e=>{e.preventDefault();const i=$('what'),text=i.value.trim();i.focus();if(!text)return;const due=pickDay(),at=due?clock($('at').value):'',s=setd||today();if(due&&due<s){toast('The deadline is before the set date');return}const notes=addT.get();if(tooLong(notes))return;addT.set('');if(!await create({text,notes,due,created:stamp(s)},i,rep,at)){addT.set(notes);return}{const daily=rep;setd=null;rep=false;$('at').value='';render();if(daily)toast('Added as a daily routine');else if(due!==today()||at)toast(due?'Added, deadline '+soonest(due,at):'Added as ongoing')}};
+$('fa').onsubmit=async e=>{e.preventDefault();const i=$('what'),text=i.value.trim();i.focus();if(!text)return;const due=pickDay(),at=due?clock($('at').value):'',s=setd||today();if(due&&due<s){toast('The deadline is before the set date');return}const notes=addT.get();if(tooLong(notes))return;addT.set('');if(!await create({text,notes,due,created:stamp(s)},i,rep,at)){addT.set(notes);return}{const daily=rep;if(coarse.matches)clear();else{pick='today';setd=null;rep=false;$('at').value='';render()}if(daily)toast('Added as a daily routine');else if(due!==today()||at)toast(due?'Added, deadline '+soonest(due,at):'Added as ongoing')}};
 $('fd').onsubmit=e=>{e.preventDefault();const i=$('did'),text=i.value.trim(),d=sel||today();i.focus();if(text)create(d>today()?{text,due:d}:{text,done:true,doneOn:d,doneAt:d===today()?Date.now():null},i)};
 $('q').oninput=()=>{shown=30;render()};
 const mon=n=>{const f=par((month||(sel||today()).slice(0,7))+'-01');f.setMonth(f.getMonth()+n);month=iso(f).slice(0,7);render()};
