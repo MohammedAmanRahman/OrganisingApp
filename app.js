@@ -58,8 +58,8 @@ const pinBox=x=>`<button class="tog" aria-label="Show on Lock Screen" aria-press
 const RT='rt-',routine=i=>all.get(RT+i)?.notes==='1',rtRec=(i,on)=>({id:RT+i,deleted:true,text:'',notes:on?'1':'',created:0}),logId=(i,d)=>i.slice(0,54)+'-r'+d.replace(/-/g,'');
 const fresh=(n,day)=>tasks(n).map(t=>line({...t,d:'',due:t.due&&(day||t.due)})).join('\n'),same_=(a,b)=>words(a)===words(b),base=x=>{const b=all.get(/^(.+)-r\d{8}$/.exec(x.id)?.[1]);return b&&!b.deleted&&!b.done&&routine(b.id)?b:null};
 const rtBox=x=>`<button class="tog" aria-pressed="${routine(x.id)}" data-rt="${esc(x.id)}">Daily routine</button>`;
-// the order of the list is yours: the ids sit in one hidden record, and a new project goes to the top. Until you move anything it runs from the newest set to the oldest
-const ORD='order',arrange=l=>{let o;try{o=JSON.parse(all.get(ORD)?.notes||'[]')}catch{}const at=new Map((Array.isArray(o)?o:[]).map((id,i)=>[id,i])),n=x=>at.get(x.id)??-1;return l.sort((a,b)=>n(a)-n(b)||b.created-a.created||(a.id<b.id?-1:1))};
+// the order of the list is yours: the ids sit in one hidden record, and a new project goes to the top, under the Lock Screen projects, which always come first. Until you move anything it runs from the newest set to the oldest
+const ORD='order',arrange=l=>{let o;try{o=JSON.parse(all.get(ORD)?.notes||'[]')}catch{}const at=new Map((Array.isArray(o)?o:[]).map((id,i)=>[id,i])),n=x=>at.get(x.id)??-1,on=new Set(pins());return l.sort((a,b)=>on.has(b.id)-on.has(a.id)||n(a)-n(b)||b.created-a.created||(a.id<b.id?-1:1))};
 const setOrder=ids=>inTurn(()=>{const rest=arrange(items.filter(x=>!x.done)).map(x=>x.id),has=new Set(rest),l=ids.filter(i=>has.has(i)),s=new Set(l);return put(ORD,{deleted:true,text:'',notes:JSON.stringify([...rest.filter(i=>!s.has(i)),...l].slice(0,450)),created:0})});
 let moving=false,drag=null;
 const opened_=new Set();let query='';
@@ -100,7 +100,7 @@ function render(){
   $('fa').hidden=tab!=='todo'||moving;const N={todo:open.length,completed:done.length+partly().length,deleted:[...all.values()].filter(x=>x.deleted&&x.text).length};document.querySelectorAll('[data-tab]').forEach(b=>{const k=b.dataset.tab,s=k===tab;b.setAttribute('aria-selected',s);b.tabIndex=s?0:-1;b.lastChild.textContent=live?N[k]:''});
   if(live&&!drag)html($('tl'),tab!=='todo'?other():!open.length?'<p class="none">Nothing planned. Add something above and it will wait here until you complete it.</p>':
     `<div class="gh">${late.length?`<h3 class="late">${late.length} overdue</h3>`:'<h3></h3>'}${moving||late.every(x=>routine(x.id))?'':'<button id="mv" class="link">Move to today</button>'}${moving||open.length>1?`<button id="ro" class="link">${moving?'Done':'Reorder'}</button>`:''}</div>`
-    +(moving?`<ul class="mo_">${open.map(x=>`<li data-o="${esc(x.id)}"><span class="ti">${esc(x.text)}</span><button class="hd" data-h="${esc(x.id)}" aria-label="Move ${esc(x.text)}: drag, or use the up and down keys"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14"/></svg></button></li>`).join('')}</ul>`:list(open.map(x=>row(x)))));
+    +(moving?`<ul class="mo_">${open.map(x=>`<li data-o="${esc(x.id)}" data-p="${pins().includes(x.id)}"><span class="gap${pins().includes(x.id)?' pn':''}"></span><span class="ti">${esc(x.text)}</span><button class="hd" data-h="${esc(x.id)}" aria-label="Move ${esc(x.text)}: drag, or use the up and down keys"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14"/></svg></button></li>`).join('')}</ul>`:list(open.map(x=>row(x)))));
   if(live)html($('tm'),timeline());
   // look back
   const q=query=$('q').value.trim().toLowerCase(),n={},p={};done.forEach(x=>n[x.doneOn]=(n[x.doneOn]||0)+1);const ticked=items.flatMap(x=>tasks(x.notes).map((t,i)=>({...t,i,x})).filter(t=>t.d));ticked.forEach(t=>n[t.d]=(n[t.d]||0)+1);const planned=open.flatMap(x=>tasks(x.notes).map((t,i)=>({...t,i,x})).filter(t=>!t.d&&t.due));open.forEach(x=>{if(x.due)p[x.due]=(p[x.due]||0)+1});planned.forEach(t=>p[t.due]=(p[t.due]||0)+1);
@@ -161,14 +161,14 @@ document.querySelector('main').addEventListener('click',async e=>{
   if(b)edit(b.dataset.e);
 });
 // moving projects: the one you hold follows the finger, and its neighbours step aside
-const follow=()=>{const{li,y}=drag,t=y+scrollY;li.style.transform=`translateY(${t-drag.from}px)`;const mid=e=>{const r=e.getBoundingClientRect();return r.top+r.height/2},p=li.previousElementSibling,n=li.nextElementSibling;
+const follow=()=>{const{li,y}=drag,t=y+scrollY;li.style.transform=`translateY(${t-drag.from}px)`;const mid=e=>{const r=e.getBoundingClientRect();return r.top+r.height/2},same=e=>e?.dataset.p===li.dataset.p?e:null,p=same(li.previousElementSibling),n=same(li.nextElementSibling);
   if(p&&mid(li)<mid(p)){const h=p.offsetHeight;li.after(p);drag.from-=h}else if(n&&mid(li)>mid(n)){const h=n.offsetHeight;li.before(n);drag.from+=h}else return;follow()};
 const glide=()=>{if(!drag)return;const v=drag.y<120?-8:drag.y>innerHeight-130?8:0;if(v&&drag.moved){scrollBy(0,v);follow()}requestAnimationFrame(glide)};
 $('tl').addEventListener('pointerdown',e=>{const h=e.target.closest('.hd');if(!h||e.button||drag)return;e.preventDefault();h.focus({preventScroll:true});const li=h.closest('li');drag={li,y:e.clientY,from:e.clientY+scrollY,pid:e.pointerId};li.classList.add('up');glide()});
 addEventListener('pointermove',e=>{if(drag?.pid===e.pointerId){drag.y=e.clientY;drag.moved=true;follow()}});
 for(const n of['pointerup','pointercancel'])addEventListener(n,async e=>{if(drag?.pid!==e.pointerId)return;const{li,moved}=drag,ids=[...li.parentElement.children].map(x=>x.dataset.o);li.classList.remove('up');li.style.transform='';$('tl')._h='';drag=null;if(moved)await setOrder(ids);render()});
 $('tl').addEventListener('touchmove',e=>{if(drag)e.preventDefault()},{passive:false});
-$('tl').addEventListener('keydown',e=>{const h=e.target.closest('.hd'),d=e.key==='ArrowUp'?-1:e.key==='ArrowDown'?1:0;if(!h||!d)return;e.preventDefault();const l=[...$('tl').querySelectorAll('[data-o]')].map(x=>x.dataset.o),i=l.indexOf(h.dataset.h),j=i+d;if(j<0||j>=l.length)return;[l[i],l[j]]=[l[j],l[i]];setOrder(l)});
+$('tl').addEventListener('keydown',e=>{const h=e.target.closest('.hd'),d=e.key==='ArrowUp'?-1:e.key==='ArrowDown'?1:0;if(!h||!d)return;e.preventDefault();const r=[...$('tl').querySelectorAll('[data-o]')],l=r.map(x=>x.dataset.o),i=l.indexOf(h.dataset.h),j=i+d;if(!r[j]||r[j].dataset.p!==r[i].dataset.p)return;[l[i],l[j]]=[l[j],l[i]];setOrder(l)});
 // showing a project on the Lock Screen
 // quick taps wait for each other, so none is saved over another
 let turn=Promise.resolve();const inTurn=f=>turn=turn.then(f,f);
