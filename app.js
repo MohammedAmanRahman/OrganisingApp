@@ -58,9 +58,9 @@ const pinBox=x=>`<button class="tog" aria-label="Show on Lock Screen" aria-press
 const RT='rt-',routine=i=>all.get(RT+i)?.notes==='1',rtRec=(i,on)=>({id:RT+i,deleted:true,text:'',notes:on?'1':'',created:0}),logId=(i,d)=>i.slice(0,54)+'-r'+d.replace(/-/g,'');
 const fresh=(n,day)=>tasks(n).map(t=>line({...t,d:'',due:t.due&&(day||t.due)})).join('\n'),same_=(a,b)=>words(a)===words(b),base=x=>{const b=all.get(/^(.+)-r\d{8}$/.exec(x.id)?.[1]);return b&&!b.deleted&&!b.done&&routine(b.id)?b:null};
 const rtBox=x=>`<button class="tog" aria-pressed="${routine(x.id)}" data-rt="${esc(x.id)}">Daily routine</button>`;
-// the order of the list is yours: the ids sit in one hidden record, and a new project goes to the end
-const ORD='order',arrange=l=>{let o;try{o=JSON.parse(all.get(ORD)?.notes||'[]')}catch{}const at=new Map((Array.isArray(o)?o:[]).map((id,i)=>[id,i])),n=x=>at.get(x.id)??1e9;return l.sort((a,b)=>n(a)-n(b)||a.created-b.created||(a.id<b.id?-1:1))};
-const setOrder=ids=>inTurn(()=>{const rest=arrange(items.filter(x=>!x.done)).map(x=>x.id),has=new Set(rest),l=ids.filter(i=>has.has(i)),s=new Set(l);return put(ORD,{deleted:true,text:'',notes:JSON.stringify([...l,...rest.filter(i=>!s.has(i))].slice(0,450)),created:0})});
+// the order of the list is yours: the ids sit in one hidden record, and a new project goes to the top. Until you move anything it runs from the newest set to the oldest
+const ORD='order',arrange=l=>{let o;try{o=JSON.parse(all.get(ORD)?.notes||'[]')}catch{}const at=new Map((Array.isArray(o)?o:[]).map((id,i)=>[id,i])),n=x=>at.get(x.id)??-1;return l.sort((a,b)=>n(a)-n(b)||b.created-a.created||(a.id<b.id?-1:1))};
+const setOrder=ids=>inTurn(()=>{const rest=arrange(items.filter(x=>!x.done)).map(x=>x.id),has=new Set(rest),l=ids.filter(i=>has.has(i)),s=new Set(l);return put(ORD,{deleted:true,text:'',notes:JSON.stringify([...rest.filter(i=>!s.has(i)),...l].slice(0,450)),created:0})});
 let moving=false,drag=null;
 const opened_=new Set();let query='';
 const isOpen=x=>opened_.has(x.id)||!!(query&&x.done&&words(x.notes).includes(query));
