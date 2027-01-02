@@ -8,7 +8,7 @@ const fmt=(s,o)=>par(s).toLocaleDateString('en-GB',o),ok=s=>/^\d{4}-\d\d-\d\d$/.
 const long=s=>fmt(s,{weekday:'long',day:'numeric',month:'long',year:s.slice(0,4)===today().slice(0,4)?undefined:'numeric'});
 const near=s=>{const t=today();return s===t?'Today':s===shift(t,1)?'Tomorrow':s===shift(t,-1)?'Yesterday':''};
 const monday=()=>{const t=today();return shift(t,8-(par(t).getDay()||7))};
-let items=[],live=false,view='todo',tab='todo',cap=100,pick='today',setd=null,sel=null,month=null,editing=null,tt,shown=30,lastDay=today();
+let items=[],live=false,view='todo',tab='todo',cap=100,pick='today',setd=null,sel=null,month=null,editing=null,tt,shown=30,rows_=60,lastDay=today();
 const TICK='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path d="M7.5 12.4l3 3 6-6.4"/></svg>';
 
 function toast(m,undo){clearTimeout(tt);const t=$('toast');t.firstChild.textContent=m;t.lastChild.hidden=!undo;t.lastChild.onclick=()=>{t.hidden=true;undo()};t.hidden=false;tt=setTimeout(()=>t.hidden=true,undo?8000:5000)}
@@ -58,10 +58,17 @@ const list=a=>`<ul>${a.join('')}</ul>`;
 function html(el,h){if(el._h===h)return;const a=document.activeElement,k=el.contains(a)&&['t','e','x','day','k','pin'].find(k=>a.dataset[k]),v=k&&a.dataset[k];el.innerHTML=el._h=h;if(k)[...el.querySelectorAll('[data-'+k+']')].find(b=>b.dataset[k]===v)?.focus()}
 const block=(d,body)=>`<div class="day"><div class="num" aria-hidden="true"><b>${par(d).getDate()}</b>${fmt(d,{weekday:'short'})}</div><div><h3>${near(d)||long(d)}</h3>${body}</div></div>`;
 
+// every project and logged entry once, newest first, on the day it was set (or on the earlier day it was logged for)
+function timeline(){const at=x=>{const s=setOn(x);return x.done&&ok(x.doneOn)&&x.doneOn<s?x.doneOn:s},all_=items.map(x=>[x,at(x)]).sort((a,b)=>a[1]<b[1]?1:a[1]>b[1]?-1:b[0].created-a[0].created);
+  if(!all_.length)return'<p class="none">Your timeline builds up here as you add projects and log what you have done.</p>';let m='';
+  return all_.slice(0,rows_).map(([x,d])=>{const k=d.slice(0,7),c=new Date(x.created),t=d===setOn(x)&&(c.getHours()!==12||c.getMinutes()||c.getSeconds())?c.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):'',l=tasks(x.notes);
+    const h=k===m?'':`<h3 class="mo">${par(d).toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</h3>`;m=k;
+    return h+`<button class="tl" data-e="${esc(x.id)}"><span class="td" aria-label="${esc(long(d))}"><small>${fmt(d,{weekday:'short'})}</small><b>${par(d).getDate()}</b><small>${t}</small></span><span class="tb"><span class="ti">${esc(x.text)}</span>${l.length?`<span class="tt_">${l.map(t=>`<span class="${t.d?'dn':''}">• ${esc(t.t)}</span>`).join('\n')}</span>`:''}<span class="tag ${x.done?'ok':''}">${x.done?'Completed'+(x.doneOn!==d&&ok(x.doneOn)?' '+esc(fmt(x.doneOn,{day:'numeric',month:'short'})):''):'To do'}</span></span></button>`}).join('')+(all_.length>rows_?'<button id="morer" class="soft wide">Show earlier</button>':'')}
+
 function render(){
   const T=today(),open=items.filter(x=>!x.done),done=items.filter(x=>x.done&&ok(x.doneOn));
   document.body.dataset.view=view;
-  for(const v of['todo','done'])$('t-'+v).setAttribute('aria-selected',view===v);
+  for(const v of['todo','done','time'])$('t-'+v).setAttribute('aria-selected',view===v);
   $('date').textContent=fmt(T,{weekday:'long',day:'numeric',month:'long'});
   // plan ahead
   document.querySelectorAll('[data-d]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.d===pick));
@@ -72,6 +79,7 @@ function render(){
   if(live)html($('tl'),tab!=='todo'?other():(late.length?`<div class="gh"><h3 class="late">Overdue</h3><button id="mv" class="link">Move to today</button></div>${list(late.map(x=>row(x)))}`:'')
     +G.map(([n,f])=>{const r=open.filter(f);return r.length?`<div class="gh"><h3>${n}</h3></div>${list(r.map(x=>row(x)))}`:''}).join('')
     +(open.length?'':'<p class="none">Nothing planned. Add something above and it will wait here until you complete it.</p>'));
+  if(live)html($('tm'),timeline());
   // look back
   const q=query=$('q').value.trim().toLowerCase(),n={},p={};done.forEach(x=>n[x.doneOn]=(n[x.doneOn]||0)+1);const ticked=items.flatMap(x=>tasks(x.notes).map((t,i)=>({...t,i,x})).filter(t=>t.d));ticked.forEach(t=>n[t.d]=(n[t.d]||0)+1);open.forEach(x=>{if(x.due)p[x.due]=(p[x.due]||0)+1});
   const m=month||(sel||T).slice(0,7),f=par(m+'-01'),len=new Date(f.getFullYear(),f.getMonth()+1,0).getDate();
@@ -89,7 +97,7 @@ function render(){
   html($('dl'),h);
 }
 const show2=v=>{view=v;scrollTo(0,0);render()};
-$('t-todo').onclick=()=>show2('todo');$('t-done').onclick=()=>show2('done');
+$('t-todo').onclick=()=>show2('todo');$('t-done').onclick=()=>show2('done');$('t-time').onclick=()=>show2('time');
 const go=t=>{tab=t;cap=100;render()};
 document.querySelectorAll('[data-tab]').forEach((b,i,l)=>{b.onclick=()=>go(b.dataset.tab);b.onkeydown=e=>{const d=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(d){e.preventDefault();const n=l[(i+d+3)%3];go(n.dataset.tab);n.focus()}}});
 // adding: the date choices open with the box, and close only after a tap outside has finished, so the tap still lands
@@ -116,6 +124,7 @@ document.querySelector('main').addEventListener('click',async e=>{
   if(w){const k=w.dataset.x;opened_.has(k)?opened_.delete(k):opened_.add(k);render()}
   if(c){sel=sel===c.dataset.day?null:c.dataset.day;month=c.dataset.day.slice(0,7);render()}
   if(id==='alld'){sel=month=null;render()}
+  if(id==='morer'){rows_+=60;render()}
   if(id==='more'){shown+=60;render()}
   if(id==='mv'){const o=items.filter(x=>!x.done&&x.due&&x.due<today()).map(x=>[x.id,x.due]);for(const[i]of o)await put(i,{due:today()});toast('Moved to today',async()=>{for(const[i,d]of o)await put(i,{due:d})})}
   if(t){const x=items.find(y=>y.id===t.dataset.t);if(!x)return;const was={done:x.done,doneOn:x.doneOn,doneAt:x.doneAt};
@@ -222,7 +231,7 @@ $('exp').onclick=async()=>{const n='To do and done '+today()+'.json',f=new File(
   const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9000)};
 $('imp').onclick=()=>$('file').click();
 $('file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const j=JSON.parse(await f.text()),l=j.items.map(valid).filter(x=>x&&beats(x,all.get(x.id))).map(x=>({...x,dirty:1}));await keep(l);soon();$('sd').close();toast(l.length+' item'+(l.length===1?'':'s')+' imported')}catch{toast('That file is not an export from this app')}};
-try{if(sessionStorage.getItem('view')==='done')view='done';sessionStorage.removeItem('view')}catch{}
+try{const v=sessionStorage.getItem('view');if(v==='done'||v==='time')view=v;sessionStorage.removeItem('view')}catch{}
 render();load().then(sync,()=>{toast('This browser is blocking storage, so nothing can be saved here')});
 navigator.storage?.persist?.();
 // update itself: look for a new version on opening or returning, then reload once nothing is half typed
