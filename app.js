@@ -74,15 +74,18 @@ function other(){const T=today(),c=tab==='completed',bin=[...all.values()].filte
   if(!r.length)return`<p class="none">${c?'Nothing completed yet. Projects and tasks you complete will be listed here.':'Nothing deleted. Projects you remove wait here until you restore them or delete them permanently.'}</p>`;
   return G.map(([n,f])=>{const g=r.slice(0,cap).filter(x=>f(on(x)));return g.length?`<div class="gh"><h3>${n}</h3></div>${list(g.map(x=>x.l?part(x):row(x,c?'c':'x')))}`:''}).join('')+(r.length>cap?'<button id="morel" class="soft wide">Show more</button>':'')}
 const list=a=>`<ul>${a.join('')}</ul>`;
-function html(el,h){if(el._h===h)return;const a=document.activeElement,k=el.contains(a)&&['t','e','x','day','k','pin','rt','dl','h'].find(k=>a.dataset[k]),v=k&&a.dataset[k];el.innerHTML=el._h=h;if(k)[...el.querySelectorAll('[data-'+k+']')].find(b=>b.dataset[k]===v)?.focus()}
+function html(el,h){if(el._h===h)return;const a=document.activeElement,k=el.contains(a)&&['t','e','x','day','k','pin','rt','dl','h','dy'].find(k=>a.dataset[k]),v=k&&a.dataset[k];el.innerHTML=el._h=h;if(k)[...el.querySelectorAll('[data-'+k+']')].find(b=>b.dataset[k]===v)?.focus()}
 const block=(d,body)=>`<div class="day"><div class="num" aria-hidden="true"><b>${par(d).getDate()}</b>${fmt(d,{weekday:'short'})}</div><div><h3>${near(d)||long(d)}</h3>${body}</div></div>`;
 
-// every project and logged entry once, newest first, on the day it was set (or on the earlier day it was logged for)
-function timeline(){const at=x=>{const s=setOn(x);return x.done&&ok(x.doneOn)&&x.doneOn<s?x.doneOn:s},all_=items.map(x=>[x,at(x)]).sort((a,b)=>a[1]<b[1]?1:a[1]>b[1]?-1:b[0].created-a[0].created);
-  if(!all_.length)return'<p class="none">Your timeline builds up here as you add projects and log what you have done.</p>';let m='';
-  return all_.slice(0,rows_).map(([x,d])=>{const k=d.slice(0,7),c=new Date(x.created),t=d===setOn(x)&&(c.getHours()!==12||c.getMinutes()||c.getSeconds())?c.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):'',l=tasks(x.notes);
-    const h=k===m?'':`<h3 class="mo">${par(d).toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</h3>`;m=k;
-    return h+`<button class="tl" data-e="${esc(x.id)}"><span class="td" aria-label="${esc(long(d))}"><small>${fmt(d,{weekday:'short'})}</small><b>${par(d).getDate()}</b><small>${t}</small></span><span class="tb"><span class="ti">${esc(x.text)}</span>${l.length?`<span class="tt_">${l.map(t=>`<span class="${t.d?'dn':''}">• ${esc(t.t)}</span>`).join('\n')}</span>`:''}<span class="tag ${x.done?'ok':''}">${x.done?'Completed'+(x.doneOn!==d&&ok(x.doneOn)?' '+esc(fmt(x.doneOn,{day:'numeric',month:'short'})):''):routine(x.id)?'Daily routine':'To do'}</span></span></button>`}).join('')+(all_.length>rows_?'<button id="morer" class="soft wide">Show earlier</button>':'')}
+// one entry for each day, newest first: what was completed, which projects had tasks ticked off, and what was set. A project is listed once in a day
+const days_=new Set(),GR=[['c','Completed','ok'],['p','Tasks done','ok'],['s','Set','']];
+function timeline(){const D={},at=d=>D[d]??={c:[],p:[],s:[]};
+  for(const x of items){const s=setOn(x),f=x.done&&ok(x.doneOn)?x.doneOn:'';if(f)at(f).c.push({x});const day=all.get(logId(x.id,s));if(!(f&&f<=s)&&!/-r\d{8}$/.test(x.id)&&!(day?.done&&!day.deleted))at(s).s.push({x})}
+  for(const e of partly())if(e.doneOn!==setOn(e.x))at(e.doneOn).p.push(e);
+  const l=Object.keys(D).sort().reverse();if(!l.length)return'<p class="none">Your timeline builds up here as you add projects and log what you have done.</p>';let m='';
+  return l.slice(0,rows_).map(d=>{const g=D[d],o=days_.has(d),k=d.slice(0,7),h=k===m?'':`<h3 class="mo">${par(d).toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</h3>`;m=k;
+    g.c.sort((a,b)=>(a.x.doneAt||a.x.created)-(b.x.doneAt||b.x.created));g.s.sort((a,b)=>a.x.created-b.x.created);const on=GR.filter(([n])=>g[n].length);
+    return h+`<div class="tl"><button class="dh" data-dy="${d}" aria-expanded="${o}" aria-label="${esc(long(d))}, ${on.map(([n,t])=>t+': '+g[n].map(e=>esc(e.x.text)).join(', ')).join('. ')}"><span class="td"><small>${fmt(d,{weekday:'short'})}</small><b>${par(d).getDate()}</b></span><span class="tb">${o?`<span class="ti">${esc(near(d)||long(d))}</span><small>${on.map(([n,t])=>{const c=n==='p'?g.p.reduce((a,e)=>a+e.l.length,0):g[n].length;return c+' '+(n==='p'?c===1?'task done':'tasks done':t.toLowerCase())}).join(' · ')}</small>`:on.map(([n,t,c])=>`<span class="dg"><span class="tag ${c}">${t}</span>${g[n].map(e=>`<span class="ti">${esc(e.x.text)}</span>`).join('')}</span>`).join('')}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button>${o?`<div class="dd">${on.map(([n,t,c])=>`<span class="tag ${c}">${t}</span>${g[n].map(({x,l})=>`<button class="it" data-e="${esc(x.id)}"><span class="ti">${esc(x.text)}</span>${dates(x,x.done&&ok(x.doneOn)?'c':'')}${n==='p'?`<span class="tk still">${l.map(([t])=>`<span class="done"><span>${esc(t.t)}</span></span>`).join('')}</span>`:bullets(x,true).replace(/<(\/?)div/g,'<$1span').replace(/ role="\w+"/g,'')}</button>`).join('')}`).join('')}</div>`:''}</div>`}).join('')+(l.length>rows_?'<button id="morer" class="soft wide">Show earlier</button>':'')}
 
 function render(){
   const T=today(),open=items.filter(x=>!x.done),done=items.filter(x=>x.done&&ok(x.doneOn));
@@ -146,6 +149,7 @@ document.querySelector('main').addEventListener('click',async e=>{
   const k=e.target.closest('[data-k]');if(k){const[i,j]=k.dataset.k.split('|'),w=k.dataset.w,was=await mark(i,+j,w);if(was!==null)toast(was?'Task is not done':'Task done',()=>mark(i,+j,w,was))}
   const pb=e.target.closest('[data-pin]');if(pb)pin(pb.dataset.pin);const rb=e.target.closest('[data-rt]');if(rb)daily(rb.dataset.rt);const db=e.target.closest('[data-dl]');if(db){const[i,j]=db.dataset.dl.split('|');redate(i,{i:+j,w:db.dataset.w})}
   if(id==='morel'){cap+=200;render()}
+  const dy=e.target.closest('[data-dy]')?.dataset.dy;if(dy){days_.has(dy)?days_.delete(dy):days_.add(dy);render()}
   if(w){const k=w.dataset.x;opened_.has(k)?opened_.delete(k):opened_.add(k);render()}
   if(c){sel=sel===c.dataset.day?null:c.dataset.day;month=c.dataset.day.slice(0,7);render()}
   if(id==='alld'){sel=month=null;render()}
